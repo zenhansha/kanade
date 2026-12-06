@@ -266,6 +266,15 @@ svg.page .next text { stroke: none !important; }
 .inl { position: absolute; z-index: 5; display: flex; align-items: center; gap: 6px; transform: translate(-50%, -78%); background: var(--chrome); border: 2px solid var(--input); border-radius: 9px; padding: 3px 4px 3px 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
 .inl[data-align="left"] { transform: translate(-10px, -78%); }
 .inl .inl-l { font-size: 11px; font-weight: 700; color: var(--input); white-space: nowrap; }
+.inl .inl-c { display: flex; gap: 3px; }
+.inl .inl-a { position: absolute; left: 50%; top: calc(100% + 5px); transform: translateX(-50%); display: flex; gap: 4px; padding: 3px; background: var(--chrome); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 6px 16px rgba(0,0,0,.15); white-space: nowrap; }
+.inl[data-align="left"] .inl-a { left: 0; transform: none; }
+.inl .inl-c[hidden], .inl .inl-a[hidden] { display: none; }
+.inl .inl-c button, .inl .inl-a button { min-width: 36px; height: 32px; padding: 0 6px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--text); font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; touch-action: manipulation; }
+.inl .inl-c button.on { background: var(--input); border-color: var(--input); color: #fff; }
+.inl .inl-a button:last-child { background: var(--input); border-color: var(--input); color: #fff; }
+@media (hover: hover) { .inl .inl-c button:not(.on):hover, .inl .inl-a button:not(:last-child):hover { background: var(--accent-soft); } }
+@media (pointer: coarse) { .inl .inl-c button, .inl .inl-a button { min-width: 44px; height: 40px; font-size: 14px; } }
 .inl input { border: 0; outline: none; background: transparent; min-width: 90px; width: 9em; font-family: "Times New Roman", "Hiragino Mincho ProN", "Yu Mincho", serif; padding: 2px 4px; }
 .rp { display: flex; flex-direction: column; gap: 9px; }
 .rp hr { border: 0; border-top: 1px solid var(--line); margin: 2px 0; width: 100%; }

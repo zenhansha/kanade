@@ -195,20 +195,35 @@ export class ScoreView {
   }
 
   // 楽譜の上に重ねる文字入力欄（歌詞・コードネーム）。描き直しても消えないように、ページの外（スクロール領域）に置く
-  showEditor({ page, x, y, value = '', label = '', align = 'center', onKey, onInput }) {
+  // chips = 入力欄の横に並べる小さなボタン [{ label, on, title, run }]（歌詞の 1番・2番 …）
+  // actions = 入力欄の下の帯のボタン（前・次・ハイフン・完了 …）。キーボードがなくても指で全部できるように
+  showEditor({ page, x, y, value = '', label = '', align = 'center', onKey, onInput, chips = null, actions = null }) {
     const w = this.wraps[page];
     if (!w) return null;
     let box = this.editorEl;
     if (!box) {
       box = document.createElement('div');
       box.className = 'inl';
-      box.innerHTML = '<span class="inl-l"></span><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next">';
+      box.innerHTML = '<span class="inl-l"></span><span class="inl-c"></span><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next"><span class="inl-a"></span>';
       this.scroller.appendChild(box);
       this.editorEl = box;
       const inp = box.querySelector('input');
       inp.addEventListener('keydown', (e) => this.editorKey && this.editorKey(e, inp));
       inp.addEventListener('input', (e) => this.editorInput && this.editorInput(e, inp));
       inp.addEventListener('blur', () => setTimeout(() => { if (this.editorEl === box && document.activeElement !== inp && this.editorBlur) this.editorBlur(inp); }, 150));
+      // ボタンは押した瞬間に動かし、既定の動き（フォーカス移動）を止める：入力欄が閉じず、iPad の画面キーボードも出たまま
+      const press = (e) => {
+        const b = e.target.closest('button[data-i]');
+        if (!b) return;
+        e.preventDefault();
+        const list = b.parentNode.classList.contains('inl-a') ? this.editorActions : this.editorChips;
+        const c = list?.[+b.dataset.i];
+        if (c) c.run();
+      };
+      for (const el of box.querySelectorAll('.inl-c, .inl-a')) {
+        el.addEventListener('touchstart', press, { passive: false });
+        el.addEventListener('mousedown', press);
+      }
     }
     this.editorKey = onKey; this.editorInput = onInput;
     const sp = this.spPx;
@@ -220,6 +235,14 @@ export class ScoreView {
     box.style.left = px + 'px';
     box.style.top = py + 'px';
     box.querySelector('.inl-l').textContent = label;
+    this.editorChips = chips && chips.length ? chips : null;
+    this.editorActions = actions && actions.length ? actions : null;
+    const fill = (el, list) => {
+      el.hidden = !list;
+      el.innerHTML = (list || []).map((c, i) => `<button type="button" tabindex="-1" data-i="${i}"${c.on ? ' class="on"' : ''}${c.title ? ` title="${c.title}"` : ''}>${c.label}</button>`).join('');
+    };
+    fill(box.querySelector('.inl-c'), this.editorChips);
+    fill(box.querySelector('.inl-a'), this.editorActions);
     const inp = box.querySelector('input');
     inp.value = value;
     inp.style.fontSize = Math.max(14, Math.min(26, 2.3 * sp)) + 'px';
@@ -230,7 +253,7 @@ export class ScoreView {
   hideEditor() {
     if (!this.editorEl) return;
     const el = this.editorEl;
-    this.editorEl = null; this.editorKey = null; this.editorInput = null;
+    this.editorEl = null; this.editorKey = null; this.editorInput = null; this.editorChips = null; this.editorActions = null;
     el.remove();
   }
 

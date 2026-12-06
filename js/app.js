@@ -884,7 +884,7 @@ export class App {
     if (st.mode === 'input') { st.mode = 'select'; this.closeOpenSpan(); st.grace = false; }
     this.textEd = { kind: 'lyr', id: target };
     this.openEditor();
-    this.toast('スペースで次の音符、- でハイフン、Enter で終わり（Ctrl+↓ で2番へ）', 3200);
+    this.toast('スペース（または「次」）で次の音符、Enter（または「完了」）で終わり。「2番」で2番の歌詞へ', 3200);
   }
   startChords(id = null) {
     const st = this.state;
@@ -893,7 +893,7 @@ export class App {
     if (st.mode === 'input') { st.mode = 'select'; this.closeOpenSpan(); st.grace = false; }
     this.textEd = { kind: 'chord', id: target };
     this.openEditor();
-    this.toast('例：C  Am7  F#m7b5  Bbmaj7/D · スペースで次の音符、Enter で終わり', 3200);
+    this.toast('例：C  Am7  F#m7b5  Bbmaj7/D · スペース（または「次」）で次の音符、Enter（または「完了」）で終わり', 3200);
   }
   firstSelectedNote(allowRest = false) {
     const st = this.state;
@@ -911,7 +911,7 @@ export class App {
     st.sel = { kind: 'event', id: te.id, noteIndex: null };
     this.refreshOverlays(); this.updateUI();
     this.view.ensureVisible(g.page, g.x, g.oy + 4);
-    let value, label, y, x, align;
+    let value, label, y, x, align, chips = null, actions;
     if (te.kind === 'lyr') {
       const ly = f.ev.lyr?.[st.verse];
       value = ly ? ly.t + (ly.h ? '-' : '') + (ly.ext ? '_' : '') : '';
@@ -919,15 +919,32 @@ export class App {
       const mk = this.L.marks.find(m => m.ref.type === 'lyr' && m.k === g.k && m.r === g.r && m.ref.verse === st.verse);
       y = mk ? mk.oy + mk.y1 - 0.6 : g.oy + Math.max(g.bot, 4) + 2.8 + st.verse * 2.8;
       x = g.x + (g.xr - g.x) / 2; align = 'center';
-      label = `歌詞 ${st.verse + 1}番`;
+      label = '歌詞';
+      // 1番・2番 …：今ある歌詞のいちばん下の番 + 1 まで（最低 2番、最大 8番）。タップで切り替え
+      let top = st.verse;
+      for (const m of this.L.marks) if (m.ref.type === 'lyr' && m.ref.verse > top) top = m.ref.verse;
+      const n = Math.min(8, Math.max(2, top + 2));
+      chips = Array.from({ length: n }, (_, v) => ({ label: `${v + 1}番`, on: v === st.verse, title: `${v + 1}番の歌詞（Ctrl+↓ / ↑）`, run: () => this.lyricVerse(v) }));
+      actions = [
+        { label: '‹ 前', title: '前の音符へ（Shift+Tab）', run: () => this.editorAct('prev') },
+        { label: '次 ›', title: '次の音符へ（スペース）', run: () => this.editorAct('next') },
+        { label: 'つなぐ -', title: '次の音節とハイフンでつなぐ（-）', run: () => this.editorAct('hyphen') },
+        { label: 'のばす _', title: '伸ばし線：1つの音節を次の音符まで伸ばす（_）', run: () => this.editorAct('ext') },
+        { label: '完了', title: '終わる（Enter）', run: () => this.editorAct('done') },
+      ];
     } else {
       const sm = this.score.parts[f.p].staves[f.s].measures[f.m];
       const d = (sm.dirs || []).find(q => q.k === 'chord' && q.t === f.t);
       value = d ? d.text : '';
       y = g.oy + Math.min(g.top, -0.5) - 1.6; x = g.x; align = 'left';
       label = 'コード';
+      actions = [
+        { label: '‹ 前', title: '前の音符へ（Shift+Tab）', run: () => this.editorAct('prev') },
+        { label: '次 ›', title: '次の音符へ（スペース）', run: () => this.editorAct('next') },
+        { label: '完了', title: '終わる（Enter）', run: () => this.editorAct('done') },
+      ];
     }
-    const inp = this.view.showEditor({ page: g.page, x, y, value, label, align, onKey: (e, el) => this.editorKey(e, el), onInput: (e, el) => this.editorInput(e, el) });
+    const inp = this.view.showEditor({ page: g.page, x, y, value, label, align, chips, actions, onKey: (e, el) => this.editorKey(e, el), onInput: (e, el) => this.editorInput(e, el) });
     this.view.editorBlur = (el) => { if (this.textEd) { this.commitEditor(el.value, false); this.closeEditor(); } };
     return inp;
   }
@@ -946,11 +963,28 @@ export class App {
     if (k === 'Escape') { e.preventDefault(); return this.closeEditor(); }
     if (te.kind === 'lyr' && (k === 'ArrowDown' || k === 'ArrowUp') && (e.ctrlKey || e.metaKey || e.altKey)) {
       e.preventDefault();
-      this.commitEditor(inp.value, false);
-      this.state.verse = Math.max(0, Math.min(7, this.state.verse + (k === 'ArrowDown' ? 1 : -1)));
-      this.openEditor();
-      this.toast(`歌詞 ${this.state.verse + 1}番`);
+      this.lyricVerse(this.state.verse + (k === 'ArrowDown' ? 1 : -1));
     }
+  }
+  // 入力欄の下のボタン（キーボードのスペース・- ・_ ・Shift+Tab・Enter と同じ）
+  editorAct(kind) {
+    const inp = this.view.editorEl?.querySelector('input');
+    if (!this.textEd || !inp) return;
+    if (kind === 'done') { this.commitEditor(inp.value, false); return this.closeEditor(); }
+    this.commitEditor(inp.value, kind === 'hyphen', kind === 'ext');
+    this.editorMove(kind === 'prev' ? -1 : 1);
+  }
+  // 歌詞の番（0 = 1番）を変える。今の入力を書き込んでから、同じ音符で v 番の入力欄を開く
+  lyricVerse(v) {
+    const te = this.textEd;
+    if (!te || te.kind !== 'lyr') return;
+    v = Math.max(0, Math.min(7, v));
+    const inp = this.view.editorEl?.querySelector('input');
+    if (inp) this.commitEditor(inp.value, false);
+    if (v === this.state.verse) return inp?.focus({ preventScroll: true });
+    this.state.verse = v;
+    this.openEditor();
+    this.toast(`歌詞 ${v + 1}番`);
   }
   // 日本語入力で確定したあとの全角スペースも「次の音符へ」
   editorInput(e, inp) {
@@ -1067,6 +1101,16 @@ export class App {
     const g = ev && this.L.evGeom[ev.id];
     if (g) this.view.ensureVisible(g.page, g.x, g.oy + 2);
   }
+  // 「範囲」ボタン：今の選択から、次にタップした音符・小節までを選ぶ（Shift+クリックと同じ。キーボードのない iPad 用）
+  startExtend() {
+    const st = this.state;
+    if (st.mode === 'input') this.setMode('select');
+    if (st.extend) { st.extend = false; this.updateUI(); return; }
+    if (!st.sel || st.sel.kind === 'mark') return this.toast('先に、範囲の始まりの音符か小節を選んでください');
+    st.extend = true;
+    this.updateUI();
+    this.toast('範囲の終わりの音符か小節をタップしてください');
+  }
   selectAll() {
     this.state.mode = 'select';
     this.state.sel = { kind: 'range', m1: 0, m2: this.score.measures.length - 1, r1: 0, r2: this.L.rows.length - 1 };
@@ -1077,7 +1121,7 @@ export class App {
     if (this.live?.active) return this.live.stop();
     if (this.tools.rec.active) return this.tools.stopRec();
     if (st.mode === 'input') this.setMode('select');
-    else { st.sel = null; this.refreshOverlays(); this.updateUI(); }
+    else { st.sel = null; st.extend = false; this.refreshOverlays(); this.updateUI(); }
   }
 
   // ───────── コピー＆ペースト ─────────
@@ -1385,7 +1429,8 @@ export class App {
     let twoFinger = false; // 2本指の操作中。指が全部離れるまで入力しない
     let firstT = 0, together = false; // 2本がほぼ同時に触れたか（2本指タップは、交互にたたいたときには働かせない）
     const isText = (el) => el && el.closest && el.closest('input, textarea, [contenteditable]');
-    sc.addEventListener('touchstart', (e) => { if (this.state.mode === 'input' && !isText(e.target)) e.preventDefault(); }, { passive: false });
+    // 入力モード、または選んだ音符を指で上下になぞるときは、画面をスクロールさせない（pointerdown が先に来るので、そこで決めておく）
+    sc.addEventListener('touchstart', (e) => { if ((this.state.mode === 'input' || this.touchHold) && !isText(e.target)) e.preventDefault(); }, { passive: false });
     sc.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'touch' || this.state.mode !== 'input') return;
       // 最初の指なら、取り残された指の記録を消す（楽譜を描き直すと、指を離した知らせが届かないことがある）
@@ -1431,6 +1476,7 @@ export class App {
       const pt = this.view.locate(e.clientX, e.clientY);
       const h = this.view.hit(pt);
       drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, type: e.pointerType, h, moved: false, lockScroll: e.pointerType === 'pen' };
+      this.touchHold = false;
       const st = this.state;
       this.view.ghostLift = e.pointerType === 'touch'; // 指で隠れないように、音名を高い位置に出す
       if (st.mode === 'input' && h) {
@@ -1450,6 +1496,7 @@ export class App {
         if (near && st.sel?.kind === 'event' && near.id === st.sel.id && !near.g.rest) {
           drag.pitchDrag = { id: near.id, startPos: h.pos, applied: 0, noteIndex: st.sel.noteIndex };
           drag.lockScroll = true;
+          if (e.pointerType === 'touch') this.touchHold = true;
         } else if (e.pointerType !== 'touch') {
           // マウス・ペンでなぞると小節の範囲選択（指はスクロールなので対象外）
           drag.range = { m: h.m, r: h.r };
@@ -1521,6 +1568,7 @@ export class App {
     const finish = (e, cancel) => {
       if (!drag || drag.id !== e.pointerId) return;
       const d = drag; drag = null;
+      this.touchHold = false;
       clearTimeout(this.lpT);
       if (d.longPressed) return;
       const st = this.state;
@@ -1597,6 +1645,8 @@ export class App {
     // 右クリックした所が今の選択に入っていなければ、そこを選び直す
     const inRange = st.sel?.kind === 'range' && h.m >= st.sel.m1 && h.m <= st.sel.m2 && h.r >= st.sel.r1 && h.r <= st.sel.r2;
     const onSel = near && st.sel?.kind === 'event' && (st.sel.id === near.id || (st.sel.to && this.eventSpanIds(st.sel.id, st.sel.to).includes(near.id)));
+    // 前に選んでいた所（ここまでを範囲にできる。Shift+クリックと同じ）
+    const prev = !inRange && !onSel && (st.sel?.kind === 'event' || st.sel?.kind === 'range') ? { ...st.sel } : null;
     if (!inRange && !onSel) {
       if (near) { st.sel = { kind: 'event', id: near.id, noteIndex: near.noteIndex ?? null }; st.voice = near.g.v; }
       else st.sel = { kind: 'range', m1: h.m, m2: h.m, r1: h.r, r2: h.r, a: h.m, ra: h.r };
@@ -1608,6 +1658,7 @@ export class App {
     const isNote = f && !f.ev.rest;
     const from = this.selLoc().m;
     const items = [
+      ...(prev ? [{ label: '前に選んだ所からここまで選ぶ', kbd: 'Shift+クリック', run: () => { st.sel = prev; this.tapSelect(h, { shiftKey: true }, null); } }] : []),
       { label: 'ここから入力', kbd: 'Enter', run: () => this.setMode('input') },
       { label: 'ここから再生', run: () => { if (this.player.playing) this.player.stop(); this.playFrom = from; this.togglePlay(); } },
       '-',
@@ -1619,6 +1670,8 @@ export class App {
     if (isNote || sel.kind === 'range') items.push('-',
       { label: '半音上げる', kbd: '↑', run: () => this.shiftPitch('semi', 1) },
       { label: '半音下げる', kbd: '↓', run: () => this.shiftPitch('semi', -1) },
+      { label: '調の音で1つ上げる', kbd: 'Alt+↑', run: () => this.shiftPitch('step', 1) },
+      { label: '調の音で1つ下げる', kbd: 'Alt+↓', run: () => this.shiftPitch('step', -1) },
       { label: '1オクターブ上げる', kbd: 'Ctrl+↑', run: () => this.shiftPitch('octave', 1) },
       { label: '1オクターブ下げる', kbd: 'Ctrl+↓', run: () => this.shiftPitch('octave', -1) });
     if (isNote) items.push({ label: 'タイ', kbd: 'T', run: () => this.tie() });
@@ -1696,12 +1749,15 @@ export class App {
     const st = this.state;
     if (this.textEd) this.closeEditor();
     const near = h && this.view.nearestEvent(h);
+    // 「範囲」ボタンを押したあとの1回は、Shift+クリックと同じ
+    const ext = !!(e.shiftKey || st.extend);
+    st.extend = false;
     // 記号（強弱・スラー・歌詞・コードネームなど）：音符のすぐ近くでなければ記号を選ぶ
     const mk = pt && this.view.hitMark(pt);
-    if (mk && !(near && near.d < 0.6 && mk.ref.type !== 'lyr')) return this.selectMark(mk.key);
+    if (mk && !ext && !(near && near.d < 0.6 && mk.ref.type !== 'lyr')) return this.selectMark(mk.key);
     if (!h) { st.sel = null; this.refreshOverlays(); this.updateUI(); return; }
     // Shift+クリックで同じ声部の音符を範囲選択（スラー・松葉・まとめてアーティキュレーション）
-    if (near && e.shiftKey && st.sel?.kind === 'event') {
+    if (near && ext && st.sel?.kind === 'event') {
       const a = E.findEvent(this.score, st.sel.id), b = E.findEvent(this.score, near.id);
       if (a && b && a.p === b.p && a.s === b.s && a.v === b.v) {
         st.sel = { kind: 'event', id: st.sel.id, noteIndex: null, ...(near.id !== st.sel.id ? { to: near.id } : {}) };
@@ -1709,7 +1765,18 @@ export class App {
         return;
       }
     }
-    if (near && !e.shiftKey) {
+    // 音符を選んでいて、ほかの声部・譜表や小節をタップ：小節の範囲にする
+    if (ext && st.sel?.kind === 'event') {
+      const a = E.findEvent(this.score, st.sel.id);
+      const ra = a ? this.L.rows.findIndex(x => x.p === a.p && x.s === a.s) : -1;
+      if (a && ra >= 0) {
+        st.sel = { kind: 'range', m1: Math.min(a.m, h.m), m2: Math.max(a.m, h.m), r1: Math.min(ra, h.r), r2: Math.max(ra, h.r), a: a.m, ra };
+        this.lastRangeTap = 0;
+        this.refreshOverlays(); this.updateUI();
+        return;
+      }
+    }
+    if (near && !ext) {
       st.sel = { kind: 'event', id: near.id, noteIndex: near.noteIndex ?? null };
       st.voice = near.g.v;
       const f = E.findEvent(this.score, near.id);
@@ -1719,7 +1786,7 @@ export class App {
       return;
     }
     // 小節の選択（Shift で範囲を広げる）
-    if (e.shiftKey && st.sel?.kind === 'range') {
+    if (ext && st.sel?.kind === 'range') {
       st.sel = { kind: 'range', m1: Math.min(st.sel.a, h.m), m2: Math.max(st.sel.a, h.m), r1: Math.min(st.sel.ra, h.r), r2: Math.max(st.sel.ra, h.r), a: st.sel.a, ra: st.sel.ra };
     } else if (st.sel?.kind === 'range' && st.sel.m1 === st.sel.m2 && st.sel.r1 === st.sel.r2 && !(st.sel.m1 === h.m && st.sel.r1 === h.r) && this.lastRangeTap && Date.now() - this.lastRangeTap < 4000) {
       // 2回目のタップは範囲の終点（タッチでも範囲選択できるように）

@@ -1,7 +1,7 @@
 // Service Worker：アプリ本体をキャッシュして、オフラインでも起動できるようにする
 // 方針：ネットにつながっていれば最新を取りに行き（更新がすぐ反映される）、つながらなければキャッシュを使う。
 // 高音質音源（CDN の大きなファイル）は一度取ったらキャッシュ優先。
-const APP = 'kanade-app-v7';
+const APP = 'kanade-app-v8';
 const SOUNDS = 'kanade-sounds-v1';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/Bravura.woff2', 'icons/icon.svg', 'icons/icon-192.png',
