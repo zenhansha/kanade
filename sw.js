@@ -1,11 +1,14 @@
 // Service Worker：アプリ本体をキャッシュして、オフラインでも起動できるようにする
 // 方針：ネットにつながっていれば最新を取りに行き（更新がすぐ反映される）、つながらなければキャッシュを使う。
 // 高音質音源（CDN の大きなファイル）は一度取ったらキャッシュ優先。
-const APP = 'kanade-app-v8';
+// GitHub Pages は「10分間は前のファイルを使ってよい」と返すので、アプリ本体はブラウザのキャッシュを通さず、
+// 毎回サーバーに確かめる（変わっていなければ 304 で軽い）。これで公開した版がすぐ iPad にも届く。
+// APP の数は js/version.js の VERSION と同じにする（テストで確かめている）。
+const APP = 'kanade-app-v9';
 const SOUNDS = 'kanade-sounds-v1';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/Bravura.woff2', 'icons/icon.svg', 'icons/icon-192.png',
-  'js/main.js', 'js/app.js', 'js/smufl.js', 'js/midi.js',
+  'js/main.js', 'js/version.js', 'js/update.js', 'js/app.js', 'js/smufl.js', 'js/midi.js',
   'js/core/music.js', 'js/core/score.js', 'js/core/edit.js', 'js/core/marks.js', 'js/core/history.js',
   'js/core/stream.js', 'js/core/perc.js', 'js/core/massedit.js', 'js/ui/tools.js', 'js/audio/recorder.js', 'js/io/midifile.js', 'js/core/rebar.js',
   'js/engrave/layout.js', 'js/ui/view.js', 'js/ui/ribbon.js', 'js/ui/home.js', 'js/ui/symbols.js', 'js/ui/piano.js', 'js/ui/dialogs.js', 'js/ui/keys.js',
@@ -13,7 +16,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== APP && k !== SOUNDS).map(k => caches.delete(k)))).then(() => self.clients.claim()));
@@ -32,7 +35,10 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(res => {
+  const fresh = e.request.mode === 'navigate'
+    ? new Request(e.request.url, { cache: 'no-cache', credentials: 'same-origin' })
+    : new Request(e.request, { cache: 'no-cache' });
+  e.respondWith(fetch(fresh).then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(APP).then(c => c.put(e.request, copy)); }
     return res;
   }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));

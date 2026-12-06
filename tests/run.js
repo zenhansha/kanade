@@ -1019,6 +1019,20 @@ test('ついてくる（マイク）：音名の強さとテンポで確率を�
   eq(+tempoRate([{ T: 0, sec: 0 }, { T: 1, sec: 0.8 }, { T: 2, sec: 1.6 }, { T: 2.5, sec: 5 }, { T: 3, sec: 2.4 }]).toFixed(2), 0.8);
 });
 
+test('バージョン：js/version.js と sw.js のキャッシュ名がそろっている・新しいファイルもキャッシュする', () => {
+  const ver = fs.readFileSync(new URL('../js/version.js', import.meta.url), 'utf8');
+  const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  const v = +ver.match(/VERSION\s*=\s*(\d+)/)[1];
+  eq(+sw.match(/kanade-app-v(\d+)/)[1], v, 'sw.js の APP');
+  eq(/DATE\s*=\s*'\d{4}-\d{2}-\d{2}'/.test(ver), true, '日付');
+  // アプリ本体の js は全部、オフライン用のキャッシュに入れる
+  const shell = sw.slice(sw.indexOf('const SHELL'), sw.indexOf('];'));
+  const missing = [];
+  const walk = (dir) => { for (const f of fs.readdirSync(new URL('../' + dir, import.meta.url), { withFileTypes: true })) { const p = dir + '/' + f.name; if (f.isDirectory()) walk(p); else if (p.endsWith('.js') && !shell.includes(`'${p}'`)) missing.push(p); } };
+  walk('js');
+  eq(missing.join(', '), '', 'SHELL に入っていない js');
+});
+
 for (const [name, fn] of tests) {
   try { await fn(); pass++; console.log("  ✔", name); }
   catch (e) { fail++; console.log('  ✘', name, '\n   ', e.message); }

@@ -10,5 +10,8 @@ app.init().catch((e) => {
 
 // オフラインでも動くように（https か localhost のときだけ有効）
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-  navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service Worker 登録失敗', e));
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    // iPad のホーム画面アプリは閉じずに裏へ回ることが多いので、前へ戻ってきたときにも新しい版を確かめる
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch((e) => console.warn('Service Worker 登録失敗', e));
 }

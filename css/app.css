@@ -466,7 +466,10 @@ svg.page .sel .tline, svg.page .hov .tline, svg.page .sel .fretgrid, svg.page .s
 
 /* ═════════ ホーム画面 ═════════ */
 #home { position: fixed; inset: 0; z-index: 40; background: var(--bg); padding-top: var(--safe-t); }
-.hm { display: flex; height: 100%; }
+.hm { display: flex; height: 100%; position: relative; }
+.hm-ver { position: absolute; right: 14px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 2; display: inline-flex; align-items: baseline; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--chrome); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; touch-action: manipulation; }
+.hm-ver small { font-size: 11px; opacity: .8; }
+.hm-ver.new { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 650; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
 .hm-nav { width: 210px; flex: none; background: var(--accent); color: var(--accent-ink); display: flex; flex-direction: column; padding: 14px 10px; gap: 2px; overflow: auto; }
 .hm-logo { display: flex; align-items: baseline; gap: 6px; padding: 6px 10px 16px; }
 .hm-logo img { width: 30px; height: 30px; align-self: center; border-radius: 7px; background: #fff; }

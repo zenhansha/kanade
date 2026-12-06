@@ -4,6 +4,8 @@
 import { TEMPLATES, createScore, INST } from '../core/score.js';
 import { layoutScore } from '../engrave/layout.js';
 import { storage, canPickFiles } from '../io/storage.js';
+import { VERSION, DATE } from '../version.js';
+import { latestVersion, isNewer, reloadFresh } from '../update.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const sv = (d) => `<svg viewBox="0 0 24 24" class="lsvg"><path d="${d}"/></svg>`;
@@ -93,9 +95,37 @@ export class Home {
         ${nav('options', 'オプション', 'opt')}<button class="hn" data-act="help">${NAV_I.help}<span>使い方</span></button>
       </aside>
       <main class="hm-main" id="hmMain">${this.pageHtml()}</main>
+      ${this.verHtml()}
     </div>`;
     this.fillThumbs();
+    this.checkVersion();
     void a;
+  }
+
+  // 右下のバージョン表示。新しい版が出ていたら「タップで更新」にする
+  verHtml() {
+    const nv = this.latest;
+    if (isNewer(nv)) return `<button class="hm-ver new" data-act="ver" title="タップすると新しい版を読み込みます">新しい版があります（${VERSION} → ${nv}）· タップで更新</button>`;
+    return `<button class="hm-ver" data-act="ver" title="タップで新しい版が出ていないか確かめます">バージョン ${VERSION}<small>${DATE}</small></button>`;
+  }
+  // 公開されている版を確かめる（ホームを開くたび。ただし 30 秒に 1 回まで）
+  async checkVersion(force = false) {
+    if (!force && this.verChecked && Date.now() - this.verChecked < 30000) return this.latest;
+    this.verChecked = Date.now();
+    const v = await latestVersion();
+    if (v != null) this.latest = v;
+    const el = this.el.querySelector('.hm-ver');
+    if (el) el.outerHTML = this.verHtml();
+    return v;
+  }
+  async verTap() {
+    const a = this.app;
+    if (isNewer(this.latest)) { await a.save(); return reloadFresh(); }
+    a.toast('新しい版が出ていないか確かめています…');
+    const v = await this.checkVersion(true);
+    if (v == null) return a.toast('ネットにつながっていないので確かめられませんでした');
+    if (isNewer(v)) { a.toast(`新しい版 ${v} を読み込みます`); await a.save(); return reloadFresh(); }
+    a.toast(`最新の版です（バージョン ${VERSION}・${DATE}）`);
   }
 
   pageHtml() {
@@ -254,6 +284,7 @@ export class Home {
       case 'print': this.hide(); return a.print();
       case 'close': this.canBack = false; this.page = 'home'; this.docs = await storage.list(); return this.render();
       case 'help': return a.dialogs.help();
+      case 'ver': return this.verTap();
       case 'install': return a.install();
       case 'grid': case 'list': this.listMode = act; try { localStorage.setItem('kanade.homeList', act); } catch (err) { /* 使えない環境 */ } return this.render();
       case 'exKanade': return a.saveToFile(true);
