@@ -529,20 +529,39 @@ export function layoutScore(score0, opts = {}) {
       for (let i = 0; i < nLines; i++) d += `M${f(sy.x0)} ${f(i * lsp)}H${f(MS[sy.ms[sy.ms.length - 1]].geo.x1)}`;
       out.push(`<path class="staff" d="${d}" stroke-width="${LINE_W}"/>`);
       // 段の頭：音部記号・調号・拍子
+      // どれもタップで選べるように、「選べる記号」に入れる（ref.m = その記号を決めている小節）
       let hx = sy.x0 + 0.7;
       const ck = clefs[m0][r];
       const ci = CLEFS[ck] || CLEFS.treble;
+      const tdy = (rowH[r] - 4) / 2;
       if (rowKind[r] === 'tab') {
         const tg = nLines <= 4 ? '4stringTabClef' : '6stringTabClef';
         out.push(glyph(tg, hx, rowH[r] / 2));
         hx += gw(tg) + 0.9;
       } else {
-        out.push(glyph(ci.glyph, hx, yOf(ci.glyphPos)));
+        let src = 0;
+        for (let i = m0; i > 0; i--) if (row.staff.measures[i]?.clef) { src = i; break; }
+        const key = `a:clef:${m0}:${r}`;
+        out.push(`<g data-id="${key}">${glyph(ci.glyph, hx, yOf(ci.glyphPos))}</g>`);
+        marks.push({ key, ref: { type: 'attr', what: 'clef', m: src, p: row.p, s: row.s }, k, r, x0: hx - 0.3, x1: hx + gw(ci.glyph) + 0.3, y0: -1.5, y1: 5.5 });
         hx += gw(ci.glyph) + 0.9;
       }
       const ks = keySigItems(fifthsR(r, m0), prevFifthsR(r, m0), ck, m0 > 0 && !!score.measures[m0].key);
-      if (ks.length) { for (const it of ks) { out.push(glyph(it.g, hx, yOf(it.pos))); hx += gw(it.g) + 0.12; } hx += 0.6; }
-      if (A[m0].timeChanged) drawTime(out, A[m0].time, hx, (rowH[r] - 4) / 2);
+      if (ks.length) {
+        let src = 0;
+        for (let i = m0; i > 0; i--) if (score.measures[i].key) { src = i; break; }
+        const key = `a:key:${m0}:${r}`, x0 = hx, g = [];
+        for (const it of ks) { g.push(glyph(it.g, hx, yOf(it.pos))); hx += gw(it.g) + 0.12; }
+        out.push(`<g data-id="${key}">${g.join('')}</g>`);
+        if (rowKind[r] === 'std') marks.push({ key, ref: { type: 'attr', what: 'key', m: src }, k, r, x0: x0 - 0.2, x1: hx + 0.1, y0: -1.2, y1: 5.2 });
+        hx += 0.6;
+      }
+      if (A[m0].timeChanged) {
+        const key = `a:time:${m0}:${r}`, g = [];
+        drawTime(g, A[m0].time, hx, tdy);
+        out.push(`<g data-id="${key}">${g.join('')}</g>`);
+        marks.push({ key, ref: { type: 'attr', what: 'time', m: m0 }, k, r, x0: hx - 0.2, x1: hx + timeSigWidth(A[m0].time) + 0.2, y0: tdy - 0.3, y1: tdy + 4.3 });
+      }
 
       sy.ms.forEach((m, idx) => {
         const geo = MS[m].geo;
@@ -551,13 +570,26 @@ export function layoutScore(score0, opts = {}) {
         if (idx > 0 && geo.chg) {
           let x = geo.x0 + 0.5;
           const sm = row.staff.measures[m];
-          if (sm.clef && rowKind[r] !== 'tab') { const c2 = CLEFS[sm.clef]; out.push(glyph(c2.glyph, x, yOf(c2.glyphPos), 'gs')); }
+          const tdy = (rowH[r] - 4) / 2;
+          if (sm.clef && rowKind[r] !== 'tab') {
+            const c2 = CLEFS[sm.clef], key = `a:clef:${m}:${r}`;
+            out.push(`<g data-id="${key}">${glyph(c2.glyph, x, yOf(c2.glyphPos), 'gs')}</g>`);
+            marks.push({ key, ref: { type: 'attr', what: 'clef', m, p: row.p, s: row.s }, k, r, x0: x - 0.3, x1: x + 2.1, y0: -1, y1: 5 });
+          }
           if (SL.some(rr => rr.staff.measures[m]?.clef)) x += 2.4;
           if (score.measures[m].key) {
-            for (const it of keySigItems(fifthsR(r, m), prevFifthsR(r, m), clefs[m][r], true)) { out.push(glyph(it.g, x, yOf(it.pos))); x += gw(it.g) + 0.12; }
+            const key = `a:key:${m}:${r}`, x0 = x, g = [];
+            for (const it of keySigItems(fifthsR(r, m), prevFifthsR(r, m), clefs[m][r], true)) { g.push(glyph(it.g, x, yOf(it.pos))); x += gw(it.g) + 0.12; }
+            out.push(`<g data-id="${key}">${g.join('')}</g>`);
+            if (rowKind[r] === 'std') marks.push({ key, ref: { type: 'attr', what: 'key', m }, k, r, x0: x0 - 0.2, x1: x + 0.1, y0: -1.2, y1: 5.2 });
             x += 0.6;
           }
-          if (score.measures[m].time) drawTime(out, A[m].time, x, (rowH[r] - 4) / 2);
+          if (score.measures[m].time) {
+            const key = `a:time:${m}:${r}`, g = [];
+            drawTime(g, A[m].time, x, tdy);
+            out.push(`<g data-id="${key}">${g.join('')}</g>`);
+            marks.push({ key, ref: { type: 'attr', what: 'time', m }, k, r, x0: x - 0.2, x1: x + timeSigWidth(A[m].time) + 0.2, y0: tdy - 0.3, y1: tdy + 4.3 });
+          }
         }
         if (rowKind[r] === 'tab') { if (!geo.grp) drawTabMeasure(out, k, r, row, m); return; }
         if (geo.grp) { drawMultiRest(out, k, r, row, m, geo); return; }
@@ -850,6 +882,12 @@ export function layoutScore(score0, opts = {}) {
   // アーティキュレーション：スタッカートなどは符頭側（符尾の反対）、フェルマータや装飾記号は譜表の上
   // Phase 4：アルペジオ・トレモロ・運指・弦番号・スクープ/フォールもここで（連桁を描いたあとなので符尾の位置が分かる）
   function drawArtics(out, k, r, pes, multi) {
+    // 音符に付けた記号も、1つずつタップで選べるように（ref.a = 記号の種類）
+    const artMark = (pe, a, svg, x0, x1, y0, y1) => {
+      const key = `art:${pe.id}:${a}`;
+      marks.push({ key, ref: { type: 'art', id: pe.id, a }, k, r, x0: x0 - 0.15, x1: x1 + 0.15, y0: y0 - 0.15, y1: y1 + 0.15 });
+      return `<g data-id="${key}">${svg}</g>`;
+    };
     for (const pe of pes) {
       if (!pe.geom || pe.mr && !(pe.art || []).some(isFermata)) continue;
       const gm = pe.geom;
@@ -896,7 +934,7 @@ export function layoutScore(score0, opts = {}) {
         if (pe.rest || (sd !== 'before' && sd !== 'right')) continue;
         const ny = sd === 'before' ? yOf(ns[0].pos) : yOf(ns[ns.length - 1].pos);
         const gx = sd === 'before' ? gm.x + (pe.beforeX ?? -1.4) : gm.x + pe.headW + (pe.dots ? pe.dotX + pe.dots * 0.5 - pe.headW : 0.25);
-        s.push(glyph(ARTICS[a].g, gx, ny + (sd === 'before' ? 0.4 : 0.1)));
+        s.push(artMark(pe, a, glyph(ARTICS[a].g, gx, ny + (sd === 'before' ? 0.4 : 0.1)), gx, gx + gw(ARTICS[a].g), ny - 1.2, ny + 1.2));
         box(k, r, gx, gx + gw(ARTICS[a].g), ny - 1.2, ny + 1.2);
       }
       if (near.length) {
@@ -910,7 +948,7 @@ export function layoutScore(score0, opts = {}) {
           if ((a === 'stacc' || a === 'staccss' || a === 'ten' || a === 'wedge' || a === 'portato') && yc > 0 && yc < 4) {
             yc = below ? Math.ceil(yc - 0.5) + 0.5 : Math.floor(yc - 0.5) + 0.5;
           } else if (a === 'acc' || a === 'accStacc' || a === 'tenAcc') yc = below ? Math.max(yc, 4.7) : Math.min(yc, -0.7);
-          s.push(glyphC(gname, xc, yc));
+          s.push(artMark(pe, a, glyphC(gname, xc, yc), xc - gw(gname) / 2, xc + gw(gname) / 2, yc - h / 2, yc + h / 2));
           box(k, r, xc - gw(gname) / 2, xc + gw(gname) / 2, yc - h / 2, yc + h / 2);
           y = below ? yc + h / 2 + 0.3 : yc - h / 2 - 0.3;
         }
@@ -948,11 +986,11 @@ export function layoutScore(score0, opts = {}) {
         const x0 = xc - w / 2, x1 = xc + w / 2;
         if (farBelow) {
           const top = skyBot(k, r, x0, x1) + 0.5;
-          s.push(glyphC(gname, xc, top + h / 2));
+          s.push(artMark(pe, a, glyphC(gname, xc, top + h / 2), x0, x1, top, top + h));
           box(k, r, x0, x1, top, top + h);
         } else {
           const bot = Math.min(-0.3, skyTop(k, r, x0, x1)) - 0.5;
-          s.push(glyphC(gname, xc, bot - h / 2));
+          s.push(artMark(pe, a, glyphC(gname, xc, bot - h / 2), x0, x1, bot - h, bot));
           box(k, r, x0, x1, bot - h, bot);
         }
       }
@@ -961,7 +999,7 @@ export function layoutScore(score0, opts = {}) {
         const bx = gm.x + pe.rightW - 0.9;
         const gname = ARTICS[after].g;
         const cz = after.startsWith('caesura');
-        s.push(glyph(gname, bx, cz ? 0 : -0.5));
+        s.push(artMark(pe, after, glyph(gname, bx, cz ? 0 : -0.5), bx, bx + gw(gname), cz ? -1.2 : -1.6, cz ? 2 : -0.4));
         box(k, r, bx, bx + gw(gname), cz ? -1.2 : -1.6, cz ? 2 : -0.4);
       }
       if (s.length) out.push(`<g class="ev v${pe.v}" data-id="${pe.id}">${s.join('')}</g>`);

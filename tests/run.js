@@ -433,7 +433,9 @@ test('浄書：記号の位置が返り、強弱・歌詞・反復を描いて�
   K.addSpan(s, 0, 0, 0, { m: 0, t: 0 }, { m: 1, t: 0 }, 'slur');
   s.measures[2].repeatStart = true; s.measures[3].repeatEnd = { times: 2 };
   const L = layoutScore(s);
-  eq(L.marks.map(m => m.key.split(':')[0]).sort(), ['d', 'l', 'm', 's']); // m = テンポ（Phase 4 から選べる）
+  eq(L.marks.map(m => m.key.split(':')[0]).filter(k => k !== 'a' && k !== 'art').sort(), ['d', 'l', 'm', 's']); // m = テンポ（Phase 4 から選べる）
+  // 音部記号・調号・拍子記号も選べる（a = attr）
+  eq(['clef', 'time'].every(w => L.marks.some(m => m.ref.type === 'attr' && m.ref.what === w)), true, '音部記号と拍子記号');
   eq(L.pages.length, 1);
   eq(/<path class="slur"/.test(L.pages[0].svg), true);
 });
@@ -1017,6 +1019,64 @@ test('ついてくる（マイク）：音名の強さとテンポで確率を�
   eq(lagSum / lagN < 0.25, true, '遅れは平均 1/4 拍より小さい');
   // テンポの見積もり：2点ずつの傾きの中央値。1つ外れていても引っぱられない
   eq(+tempoRate([{ T: 0, sec: 0 }, { T: 1, sec: 0.8 }, { T: 2, sec: 1.6 }, { T: 2.5, sec: 5 }, { T: 3, sec: 2.4 }]).toFixed(2), 0.8);
+});
+
+test('第1小節の前に挿入：調号・拍子・テンポ・音部記号は新しい第1小節へ。同じ記号が2回続かない', () => {
+  const sc = createScore({ insts: ['piano'], measures: 4, time: { beats: 3, beatType: 4 } });
+  E.setKey(sc, 0, 1);                       // ト長調
+  sc.measures[0].tempo = { bpm: 88 };
+  sc.parts[0].staves[0].clef = 'treble';
+  sc.parts[0].staves[0].measures[0].clef = 'alto'; // 第1小節に置いた音部記号
+  E.appendMeasures(sc, 1, 0);
+  eq(sc.measures.length, 5);
+  eq(sc.measures[0].key?.fifths, 1, '調は新しい第1小節');
+  eq(sc.measures[0].time?.beats, 3, '拍子も');
+  eq(sc.measures[0].tempo?.bpm, 88, 'テンポも');
+  eq(!!(sc.measures[1].key || sc.measures[1].time || sc.measures[1].tempo), false, '第2小節には残らない');
+  eq(sc.parts[0].staves[0].clef, 'alto', '音部記号は譜表の最初へ');
+  eq(!!sc.parts[0].staves[0].measures[1].clef, false);
+  const A = measureAttrs(sc);
+  eq(A[0].len, 3 * TPQ, '新しい小節は 3/4 の長さ');
+  // 浄書：調号・拍子記号は段の頭だけ（第2小節の途中には出ない）
+  const L = layoutScore(sc);
+  const at = L.marks.filter(m => m.ref.type === 'attr');
+  eq(at.filter(m => m.ref.what === 'key').every(m => m.key.startsWith('a:key:0:')), true, '調号は第1小節だけ');
+  eq(at.some(m => m.key.startsWith('a:time:1:')), false, '第2小節に拍子記号はない');
+  // 途中の小節の前に挿入：変更はその小節に残る
+  E.setKey(sc, 3, 2);
+  E.appendMeasures(sc, 1, 3);
+  eq(sc.measures[4].key?.fifths, 2, '途中の変更は元の小節に');
+  eq(!!sc.measures[3].key, false);
+});
+
+test('同じ記号の重なりを消す・第1小節を変えると後ろの同じ記号は消える', () => {
+  const sc = createScore({ insts: ['piano'], measures: 6 });
+  sc.measures[2].key = { fifths: 0 };                 // 前と同じ（ハ長調）→ 消える
+  sc.measures[3].time = { beats: 4, beatType: 4 };    // 前と同じ → 消える
+  sc.measures[4].key = { fifths: 2 };                 // 変わる → 残る
+  sc.parts[0].staves[1].measures[5].clef = sc.parts[0].staves[1].clef; // 同じ音部記号 → 消える
+  E.dropRedundant(sc);
+  eq([!!sc.measures[2].key, !!sc.measures[3].time, sc.measures[4].key?.fifths, !!sc.parts[0].staves[1].measures[5].clef], [false, false, 2, false]);
+  // 前の版で挿入して、第2小節にト長調が残った楽譜：第1小節をト長調にすると、第2小節のは消える
+  const sc2 = createScore({ insts: ['piano'], measures: 4 });
+  sc2.measures[1].key = { fifths: 1 };
+  E.setKey(sc2, 0, 1);
+  eq([sc2.measures[0].key?.fifths, !!sc2.measures[1].key], [1, false]);
+  // 拍子も
+  sc2.measures[1].time = { beats: 3, beatType: 4 };
+  E.setTime(sc2, 0, { beats: 3, beatType: 4 });
+  eq([sc2.measures[0].time?.beats, !!sc2.measures[1].time], [3, false]);
+});
+
+test('音符の記号（スタッカート・フェルマータ）も1つずつ選べる位置が返る', () => {
+  const sc = createScore({ insts: ['piano'], measures: 2 });
+  const ev = sc.parts[0].staves[0].measures[0].voices[0][0];
+  ev.rest = false; ev.notes = [{ step: 'C', alter: 0, octave: 5 }]; ev.art = ['stacc', 'ferm'];
+  const L = layoutScore(sc);
+  const am = L.marks.filter(m => m.ref.type === 'art' && m.ref.id === ev.id).map(m => m.ref.a).sort();
+  eq(am, ['ferm', 'stacc']);
+  const svg = L.pages[0].svg || '';
+  eq(typeof svg !== 'string' || svg.includes('data-id="art:' + ev.id + ':stacc"'), true, '選んだときに色が付くよう、記号に印');
 });
 
 test('バージョン：js/version.js と sw.js のキャッシュ名がそろっている・新しいファイルもキャッシュする', () => {

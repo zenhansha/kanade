@@ -179,18 +179,23 @@ export class ScoreView {
   }
 
   // クリックした所にある記号（強弱・スラー・歌詞・コードネーム・反復記号など）。音符のすぐ近くなら音符を優先する
-  hitMark(pt) {
+  // pad = 記号の外側どこまでを「当たり」にするか（sp）。指は大きいので広めにする。
+  // いちばん近い記号（同じ近さなら小さい記号）を返し、その近さを this.hitD に入れる（0 = 記号の上）
+  hitMark(pt, pad = 0) {
     const L = this.L;
+    this.hitD = Infinity;
     if (!L || !pt || !L.marks) return null;
     let best = null;
     for (const mk of L.marks) {
       if (mk.page !== pt.page) continue;
       const y = pt.y - mk.oy;
-      if (pt.x < mk.x0 || pt.x > mk.x1 || y < mk.y0 || y > mk.y1) continue;
+      const d = Math.hypot(Math.max(mk.x0 - pt.x, 0, pt.x - mk.x1), Math.max(mk.y0 - y, 0, y - mk.y1));
+      if (d > pad) continue;
       if (mk.curve && !nearCurve(mk.curve, pt.x, y)) continue;
       const area = (mk.x1 - mk.x0) * (mk.y1 - mk.y0);
-      if (!best || area < best.area) best = { mk, area };
+      if (!best || d < best.d - 1e-6 || (Math.abs(d - best.d) <= 1e-6 && area < best.area)) best = { mk, area, d };
     }
+    if (best) this.hitD = best.d;
     return best ? best.mk : null;
   }
 

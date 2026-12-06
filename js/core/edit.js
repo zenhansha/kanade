@@ -140,8 +140,44 @@ export function appendMeasures(score, count = 1, at = score.measures.length) {
     score.measures.splice(at, 0, {});
     for (const part of score.parts) for (const st of part.staves) st.measures.splice(at, 0, null);
   }
+  // 第1小節の前に入れたとき：曲の始まりの拍子・調・テンポ・音部記号は、新しい第1小節へ移す
+  // （元の第1小節＝今の第2小節に、同じ記号がもう一度出ないように。先に移すので、新しい小節も正しい長さの休符になる）
+  if (at === 0 && count > 0) {
+    const old = score.measures[count];
+    for (const k of ['time', 'key', 'tempo']) if (old[k]) { score.measures[0][k] = old[k]; delete old[k]; }
+    for (const part of score.parts) for (const st of part.staves) {
+      const sm = st.measures[count];
+      if (sm?.clef) { st.clef = sm.clef; delete sm.clef; }
+    }
+  }
   if (finalBar && at + count === score.measures.length) score.measures[score.measures.length - 1].barline = 'final';
   fillMeasures(score);
+  dropRedundant(score);
+}
+
+// 前の小節と同じ拍子・調・音部記号が、もう一度書いてあったら消す（同じ記号が2回続けて出ないように）。
+// 音は何も変わらない。テンポは文字として残したいこともあるので、そのまま。
+export function dropRedundant(score) {
+  let time = null, key = null;
+  score.measures.forEach((ms, i) => {
+    if (ms.time) {
+      const same = time && ms.time.beats === time.beats && ms.time.beatType === time.beatType && (ms.time.symbol || null) === (time.symbol || null);
+      if (same && i > 0) delete ms.time; else time = ms.time;
+    } else if (i === 0) time = { beats: 4, beatType: 4 };
+    if (ms.key) {
+      if (i > 0 && key === ms.key.fifths) delete ms.key; else key = ms.key.fifths;
+    } else if (i === 0) key = 0;
+  });
+  for (const part of score.parts) for (const st of part.staves) {
+    const m0 = st.measures[0];
+    if (m0?.clef) { st.clef = m0.clef; delete m0.clef; }
+    let cur = st.clef;
+    for (let i = 1; i < st.measures.length; i++) {
+      const sm = st.measures[i];
+      if (!sm?.clef) continue;
+      if (sm.clef === cur) delete sm.clef; else cur = sm.clef;
+    }
+  }
 }
 
 export function deleteMeasures(score, from, to) {
@@ -163,6 +199,7 @@ export function deleteMeasures(score, from, to) {
   if (from === 0) for (const k of ['time', 'key', 'tempo']) if (!score.measures[0][k]) score.measures[0][k] = carry[k] || (k === 'time' ? { beats: 4, beatType: 4 } : k === 'key' ? { fifths: 0 } : { bpm: 100 });
   if (finalBar) score.measures[score.measures.length - 1].barline = 'final';
   refitAll(score);
+  dropRedundant(score);
   return true;
 }
 
@@ -392,18 +429,21 @@ export function setTime(score, m, time) {
     score.measures[0].pickup = Math.min(score.measures[0].pickup, measureTicks(time));
   }
   refitAll(score);
+  dropRedundant(score);
 }
 export function setKey(score, m, fifths) {
   score.measures[m].key = { fifths };
   if (m > 0 && measureAttrs(score)[m - 1].fifths === fifths) delete score.measures[m].key;
+  dropRedundant(score);
 }
 export function setTempo(score, m, bpm) {
   if (m === 0 || bpm) score.measures[m].tempo = { bpm: Math.max(20, Math.min(400, Math.round(bpm))) };
 }
 export function setClef(score, p, s, m, clef) {
   const st = score.parts[p].staves[s];
-  if (m === 0) { st.clef = clef; if (st.measures[0]) delete st.measures[0].clef; return; }
-  st.measures[m].clef = clef;
+  if (m === 0) { st.clef = clef; if (st.measures[0]) delete st.measures[0].clef; }
+  else st.measures[m].clef = clef;
+  dropRedundant(score);
 }
 export function setPickup(score, ticks) {
   if (ticks) score.measures[0].pickup = ticks; else delete score.measures[0].pickup;

@@ -120,6 +120,7 @@ export class App {
   // opts.id = 既存の楽譜として開き直すとき、opts.handle = PC のファイル（.kanade）
   newDoc(score, opts = {}) {
     this.score = score;
+    E.dropRedundant(score);
     this.docId = opts.id || storage.newId();
     this.fileHandle = opts.handle || null; this.fileName = opts.handle ? opts.handle.name : null; this.fileDirty = false;
     this.transient = !!opts.transient;
@@ -138,6 +139,7 @@ export class App {
   openDoc(doc) {
     this.transient = false;
     this.score = doc.score;
+    E.dropRedundant(this.score);
     this.docId = doc.id;
     this.fileHandle = doc.handle || null; this.fileName = doc.fileName || null; this.fileDirty = !!doc.fileDirty;
     this.history.clear();
@@ -281,8 +283,10 @@ export class App {
         parts.push(`選択：${part?.name || ''} 第${f.m + 1}小節 · ${desc} · ${TYPE_JA[f.ev.type]}${f.ev.dots ? '（付点）' : ''}`);
       }
     } else if (st.sel?.kind === 'mark') {
-      const isSpan = st.sel.ref.type === 'span';
-      parts.push(`選択：${this.markName(st.sel.ref)}${isSpan ? ' · ←→ で終わり、Shift+←→ で始まりを動かす' : ' · ダブルクリック（Enter）で編集'} · Delete で削除`);
+      const isSpan = st.sel.ref.type === 'span', fine = matchMedia('(pointer: fine)').matches, ty = st.sel.ref.type;
+      // マウス・キーボードと指で、言い方を変える（どちらでも全部できる）
+      const how = isSpan ? (fine ? ' · ←→ で終わり、Shift+←→ で始まりを動かす' : ' · 長押しで長さを変える') : ty === 'art' ? '' : fine ? ' · ダブルクリック（Enter）で編集' : ' · ダブルタップで編集';
+      parts.push(`選択：${this.markName(st.sel.ref)}${how} · ${fine ? 'Delete で削除' : '長押しで削除など'}`);
     } else if (st.sel?.kind === 'range') {
       parts.push(`範囲選択：第${st.sel.m1 + 1}〜${st.sel.m2 + 1}小節`);
     } else parts.push('選択モード');
@@ -820,6 +824,15 @@ export class App {
     this.refreshOverlays(); this.updateUI();
   }
   markName(ref) {
+    if (ref.type === 'attr') {
+      const A = this.L.attrs[ref.m] || this.L.attrs[0];
+      const at = `第${ref.m + 1}小節から`;
+      if (ref.what === 'key') return `調号（${keyNameJa(A.fifths)}・${at}）`;
+      if (ref.what === 'time') return `拍子記号（${A.time.symbol === 'common' ? 'C' : A.time.symbol === 'cut' ? '¢' : A.time.beats + '/' + A.time.beatType}・${at}）`;
+      const c = clefAt(this.score.parts[ref.p].staves[ref.s], ref.m);
+      return `音部記号（${CLEFS[c]?.ja || c}・${at}）`;
+    }
+    if (ref.type === 'art') return `${K.ARTICS[ref.a]?.ja || '記号'}（音符の記号）`;
     if (ref.type === 'lyr') { const f = E.findEvent(this.score, ref.id); return `歌詞「${f?.ev.lyr?.[ref.verse]?.t || ''}」（${ref.verse + 1}番）`; }
     if (ref.type === 'meas') return { ending: 'カッコ（1番・2番）', segno: 'セーニョ', coda: 'コーダ', fine: 'Fine', toCoda: 'To Coda', jump: K.JUMPS[this.score.measures[ref.m]?.jump]?.text || 'D.C./D.S.', reh: '練習番号', tempo: 'テンポ' }[ref.what] + `（第${ref.m + 1}小節）`;
     if (ref.type === 'stext') return `システムテキスト「${this.score.measures[ref.m]?.stext?.[ref.idx]?.text || ''}」`;
@@ -834,7 +847,24 @@ export class App {
     const r = st.sel?.ref;
     if (!r) return;
     const name = this.markName(r);
+    if (r.type === 'attr' && r.m === 0) return this.toast('曲の最初の記号は消せません。「変更…」（ダブルタップ）で変えてください', 3200);
     this.edit('記号の削除', () => {
+      if (r.type === 'attr') {
+        // その小節の変更をやめて、前の小節と同じに戻す（拍子は音符を組み直して、音が消えないように）
+        const A = measureAttrs(this.score);
+        if (r.what === 'key') { E.setKey(this.score, r.m, A[r.m - 1].fifths); return true; }
+        if (r.what === 'time') { rebar(this.score, r.m, A[r.m - 1].time); E.dropRedundant(this.score); return true; }
+        const sm = this.score.parts[r.p].staves[r.s].measures[r.m];
+        if (!sm?.clef) return false;
+        delete sm.clef; E.dropRedundant(this.score); return true;
+      }
+      if (r.type === 'art') {
+        const f = E.findEvent(this.score, r.id);
+        if (!f?.ev.art?.includes(r.a)) return false;
+        f.ev.art = f.ev.art.filter(x => x !== r.a);
+        if (!f.ev.art.length) delete f.ev.art;
+        return true;
+      }
       if (r.type === 'dir') return K.removeDir(this.score, r.p, r.s, r.m, r.idx) || false;
       if (r.type === 'span') return K.removeSpan(this.score, r.p, r.s, r.m, r.idx) || false;
       if (r.type === 'lyr') return K.setLyric(this.score, r.id, r.verse, '');
@@ -851,6 +881,14 @@ export class App {
     const r = st.sel?.ref;
     if (!r) return;
     if (r.type === 'lyr') return this.startLyrics(r.id, r.verse);
+    if (r.type === 'attr') {
+      // その小節（音部記号はその譜表）を選んでから、いつもの変更の画面を開く
+      const row = r.what === 'clef' ? Math.max(0, this.L.rows.findIndex(x => x.p === r.p && x.s === r.s)) : 0;
+      this.state.sel = { kind: 'range', m1: r.m, m2: r.m, r1: row, r2: row, a: r.m, ra: row };
+      this.refreshOverlays(); this.updateUI();
+      return r.what === 'key' ? this.dialogs.keySig() : r.what === 'time' ? this.dialogs.timeSig() : this.dialogs.clef();
+    }
+    if (r.type === 'art') return this.toast('長押しメニュー（右クリック）の「削除」か Delete で消せます');
     if (r.type === 'meas' && r.what === 'tempo') { this.state.sel = { kind: 'range', m1: r.m, m2: r.m, r1: 0, r2: 0, a: r.m, ra: 0 }; return this.dialogs.tempo(); }
     if (r.type === 'meas' && r.what === 'reh') { const ms = this.score.measures[r.m]; return this.dialogs.ask('練習番号', '空にすると自動（A, B, C …）', ms.reh?.text || '', (v) => this.edit('練習番号', () => { ms.reh = v ? { text: v } : {}; })); }
     if (r.type === 'meas') return this.dialogs.repeats(r.m);
@@ -865,6 +903,34 @@ export class App {
     if (d.k === 'dyn') return this.dialogs.marksMenu('expr', null);
     if (d.k === 'fret') return this.dialogs.ask('フレット図のコード', 'C / Am / G7 など', d.text, (v) => v && this.edit('フレット図', () => { d.text = v; }));
     this.dialogs.textExpr(d, (nd) => this.edit('文字の表情記号', () => { Object.assign(d, nd); }));
+  }
+  // 第 m 小節より前が、全部休符（音がない）か
+  measuresEmpty(m) {
+    return this.score.parts.every(pt => pt.staves.every(st => st.measures.slice(0, m).every(sm => !sm || sm.voices.every(v => !v || v.every(ev => ev.rest)))));
+  }
+  // 選んだ調号・拍子記号・音部記号を、第1小節からそれにする（間にあった同じ種類の変更はなくなる）
+  attrFromStart() {
+    const st = this.state;
+    const r = st.sel?.ref;
+    if (!r || r.type !== 'attr' || !r.m) return;
+    const A = this.L.attrs[r.m];
+    const name = this.markName(r).replace(/・第\d+小節から/, '');
+    this.edit('第1小節から', () => {
+      if (r.what === 'key') { for (let i = 1; i <= r.m; i++) delete this.score.measures[i].key; E.setKey(this.score, 0, A.fifths); return; }
+      if (r.what === 'time') {
+        if (!this.measuresEmpty(r.m)) return false;
+        for (let i = 1; i < r.m; i++) delete this.score.measures[i].time;
+        E.setTime(this.score, 0, A.time);
+        return;
+      }
+      const stf = this.score.parts[r.p].staves[r.s];
+      const c = clefAt(stf, r.m);
+      for (let i = 1; i <= r.m; i++) if (stf.measures[i]) delete stf.measures[i].clef;
+      E.setClef(this.score, r.p, r.s, 0, c);
+    });
+    st.sel = null;
+    this.refreshOverlays(); this.updateUI();
+    this.toast(name + 'を第1小節からにしました');
   }
   nudgeMark(dir, which) {
     const st = this.state;
@@ -884,7 +950,7 @@ export class App {
     if (st.mode === 'input') { st.mode = 'select'; this.closeOpenSpan(); st.grace = false; }
     this.textEd = { kind: 'lyr', id: target };
     this.openEditor();
-    this.toast('スペース（または「次」）で次の音符、Enter（または「完了」）で終わり。「2番」で2番の歌詞へ', 3200);
+    this.toast('スペースか Enter（または「次」）で次の音符、「完了」か Esc で終わり。「2番」で2番の歌詞へ', 3200);
   }
   startChords(id = null) {
     const st = this.state;
@@ -927,10 +993,10 @@ export class App {
       chips = Array.from({ length: n }, (_, v) => ({ label: `${v + 1}番`, on: v === st.verse, title: `${v + 1}番の歌詞（Ctrl+↓ / ↑）`, run: () => this.lyricVerse(v) }));
       actions = [
         { label: '‹ 前', title: '前の音符へ（Shift+Tab）', run: () => this.editorAct('prev') },
-        { label: '次 ›', title: '次の音符へ（スペース）', run: () => this.editorAct('next') },
+        { label: '次 ›', title: '次の音符へ（スペース・Enter）', run: () => this.editorAct('next') },
         { label: 'つなぐ -', title: '次の音節とハイフンでつなぐ（-）', run: () => this.editorAct('hyphen') },
         { label: 'のばす _', title: '伸ばし線：1つの音節を次の音符まで伸ばす（_）', run: () => this.editorAct('ext') },
-        { label: '完了', title: '終わる（Enter）', run: () => this.editorAct('done') },
+        { label: '完了', title: '終わる（Esc・Shift+Enter）', run: () => this.editorAct('done') },
       ];
     } else {
       const sm = this.score.parts[f.p].staves[f.s].measures[f.m];
@@ -959,7 +1025,12 @@ export class App {
     if (k === '-' && te.kind === 'lyr') { e.preventDefault(); this.commitEditor(inp.value, true); return this.editorMove(1); }
     if (k === 'Tab' && e.shiftKey) { e.preventDefault(); this.commitEditor(inp.value, false); return this.editorMove(-1); }
     if (k === 'Backspace' && inp.value === '') { e.preventDefault(); return this.editorMove(-1); }
-    if (k === 'Enter') { e.preventDefault(); this.commitEditor(inp.value, false); return this.closeEditor(); }
+    // Enter：歌詞は次の音符へ（Shift+Enter で終わり）、コードネームは終わり。日本語入力の確定の Enter は上で素通りさせている
+    if (k === 'Enter') {
+      e.preventDefault();
+      this.commitEditor(inp.value, false);
+      return te.kind === 'lyr' && !e.shiftKey ? this.editorMove(1) : this.closeEditor();
+    }
     if (k === 'Escape') { e.preventDefault(); return this.closeEditor(); }
     if (te.kind === 'lyr' && (k === 'ArrowDown' || k === 'ArrowUp') && (e.ctrlKey || e.metaKey || e.altKey)) {
       e.preventDefault();
@@ -1493,7 +1564,7 @@ export class App {
       } else if (st.mode === 'select' && h) {
         // 選択中の音符の上で押したら、上下ドラッグで音高を変える
         const near = this.view.nearestEvent(h, 1.6);
-        if (near && st.sel?.kind === 'event' && near.id === st.sel.id && !near.g.rest) {
+        if (near && st.sel?.kind === 'event' && near.id === st.sel.id && !near.g.rest && !this.pickMark(pt, h, e.pointerType)) {
           drag.pitchDrag = { id: near.id, startPos: h.pos, applied: 0, noteIndex: st.sel.noteIndex };
           drag.lockScroll = true;
           if (e.pointerType === 'touch') this.touchHold = true;
@@ -1510,9 +1581,8 @@ export class App {
         this.lpT = setTimeout(() => {
           if (drag !== d0 || d0.moved) return;
           d0.longPressed = true;
-          const mk = this.view.hitMark(pt);
-          const near = this.view.nearestEvent(h);
-          if (mk && !(near && near.d < 0.6)) this.markMenu(mk, { clientX: cx, clientY: cy });
+          const mk = this.pickMark(pt, h, e.pointerType);
+          if (mk) this.markMenu(mk, { clientX: cx, clientY: cy });
           else this.contextMenu(h, { clientX: cx, clientY: cy });
         }, 550);
       }
@@ -1598,9 +1668,8 @@ export class App {
       e.preventDefault();
       const pt = this.view.locate(e.clientX, e.clientY);
       const h = this.view.hit(pt);
-      const mk = this.view.hitMark(pt);
-      const near = h && this.view.nearestEvent(h);
-      if (mk && !(near && near.d < 0.6)) return this.markMenu(mk, e);
+      const mk = this.pickMark(pt, h, 'mouse');
+      if (mk) return this.markMenu(mk, e);
       if (h) this.contextMenu(h, e);
     });
   }
@@ -1610,7 +1679,7 @@ export class App {
     const near = h && this.view.nearestEvent(h);
     const sel = this.state.sel;
     const onSel = near && sel?.kind === 'event' && sel.id === near.id;
-    const mk = (!near || near.d > 0.6) && pt ? this.view.hitMark(pt) : null;
+    const mk = this.pickMark(pt, h, 'mouse');
     if (mk) {
       this.view.hover(sel?.kind === 'mark' && sel.key === mk.key ? null : mk.key);
       this.view.pagesEl.style.cursor = 'pointer';
@@ -1618,6 +1687,30 @@ export class App {
     }
     this.view.hover(near && !onSel ? near.id : null);
     this.view.pagesEl.style.cursor = !near ? '' : onSel && !near.g.rest ? 'ns-resize' : 'pointer';
+  }
+
+  // 押した所の記号（なければ null）。記号の上を押したら記号、音符の上なら音符。
+  // 指は大きいので当たりを広げるが、広げた分で当たったときは、すぐ近くに音符があれば音符を優先する。歌詞はいつも歌詞。
+  markPad(ptype) {
+    const sp = this.view.spPx || 10;
+    const px = ptype === 'touch' ? 14 : ptype === 'pen' ? 6 : 2;
+    return Math.max(0.1, Math.min(2.5, px / sp));
+  }
+  pickMark(pt, h, ptype) {
+    if (!pt) return null;
+    const mk = this.view.hitMark(pt, this.markPad(ptype));
+    if (!mk) return null;
+    if (mk.ref.type === 'lyr') return mk;
+    const near = h && this.view.nearestEvent(h);
+    if (!near) return mk;
+    // 記号の上を押した：符頭（休符ならその形）の上でなければ記号。スタッカートは音符の枠（符尾まで）の中にあるので、枠ではなく符頭で決める
+    if (this.view.hitD === 0) {
+      const g = near.g;
+      if (g.rest) return near.d > 0.05 ? mk : null;
+      const onHead = h.x >= g.x - 0.2 && h.x <= g.xr + 0.2 && g.notes.some(n => Math.abs(h.y - (g.oy + n.y)) < 0.55);
+      return onHead ? null : mk;
+    }
+    return near.d >= 0.6 ? mk : null;
   }
 
   // 記号を右クリックしたとき
@@ -1632,7 +1725,15 @@ export class App {
       { label: '終わりを1つ左へ', kbd: '←', run: () => this.nudgeMark(-1, 'end') },
       { label: '始まりを1つ右へ', kbd: 'Shift+→', run: () => this.nudgeMark(1, 'start') },
       { label: '始まりを1つ左へ', kbd: 'Shift+←', run: () => this.nudgeMark(-1, 'start') }, '-');
-    else items.push({ label: '編集…', kbd: 'Enter', run: () => this.editMark() });
+    else if (mk.ref.type === 'attr') {
+      const r = mk.ref;
+      items.push({ label: '変更…', kbd: 'Enter', run: () => this.editMark() });
+      if (r.m > 0) {
+        if (r.what !== 'time' || this.measuresEmpty(r.m)) items.push({ label: '第1小節からこれにする', run: () => this.attrFromStart() });
+        items.push({ label: '削除（前と同じに戻す）', kbd: 'Delete', run: () => this.deleteMark() });
+      }
+      return this.dialogs.menu({ x: e.clientX, y: e.clientY }, items);
+    } else if (mk.ref.type !== 'art') items.push({ label: '編集…', kbd: 'Enter', run: () => this.editMark() });
     items.push({ label: '削除', kbd: 'Delete', run: () => this.deleteMark() });
     this.dialogs.menu({ x: e.clientX, y: e.clientY }, items);
   }
@@ -1753,8 +1854,8 @@ export class App {
     const ext = !!(e.shiftKey || st.extend);
     st.extend = false;
     // 記号（強弱・スラー・歌詞・コードネームなど）：音符のすぐ近くでなければ記号を選ぶ
-    const mk = pt && this.view.hitMark(pt);
-    if (mk && !ext && !(near && near.d < 0.6 && mk.ref.type !== 'lyr')) return this.selectMark(mk.key);
+    const mk = this.pickMark(pt, h, e.pointerType);
+    if (mk && !ext) return this.selectMark(mk.key);
     if (!h) { st.sel = null; this.refreshOverlays(); this.updateUI(); return; }
     // Shift+クリックで同じ声部の音符を範囲選択（スラー・松葉・まとめてアーティキュレーション）
     if (near && ext && st.sel?.kind === 'event') {
@@ -1872,7 +1973,7 @@ export class App {
   insertTime(time, rebarNotes = true) {
     const m = this.targetMeasure();
     let r = null;
-    this.edit('拍子の変更', () => { if (rebarNotes) r = rebar(this.score, m, time); else E.setTime(this.score, m, time); });
+    this.edit('拍子の変更', () => { if (rebarNotes) r = rebar(this.score, m, time); else E.setTime(this.score, m, time); E.dropRedundant(this.score); });
     this.state.sel = null;
     this.state.caret = { ...this.state.caret, m: Math.min(this.state.caret.m, this.score.measures.length - 1), t: 0 };
     this.refreshOverlays(); this.updateUI();
