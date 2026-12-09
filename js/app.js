@@ -1603,6 +1603,41 @@ export class App {
     };
     window.addEventListener('pointerup', lift, true);
     window.addEventListener('pointercancel', lift, true);
+
+    // 選択モード：2本指を同時にトンとタップ → その2か所のあいだを範囲選択（小節を指で選びやすく）
+    //   ・2本がほぼ同時（0.2秒以内）に触れて、どちらも動かさずに 0.5 秒以内に離したときだけ。動かしたらいつものスクロール・拡大
+    let two = null;
+    sc.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch' || this.state.mode !== 'select' || isText(e.target)) return;
+      if (e.isPrimary || !two) two = { pts: new Map(), t0: e.timeStamp, off: false };
+      two.pts.set(e.pointerId, { x0: e.clientX, y0: e.clientY, up: false });
+      if (two.pts.size === 2) {
+        if (e.timeStamp - two.t0 > 200) { two.off = true; return; } // 交互に触れた：いつもどおり
+        // 1本目の指のタップ・長押しはやめる（2本目は楽譜の操作に渡さない）
+        if (drag) { clearTimeout(drag.soundT); drag = null; }
+        clearTimeout(this.lpT);
+        this.touchHold = false;
+        e.stopPropagation();
+      } else if (two.pts.size > 2) { two.off = true; e.stopPropagation(); }
+    }, true);
+    sc.addEventListener('pointermove', (e) => {
+      const p = two?.pts.get(e.pointerId);
+      if (p && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 12) two.off = true;
+    }, true);
+    const twoUp = (e, cancel) => {
+      const p = two?.pts.get(e.pointerId);
+      if (!p) return;
+      if (cancel) two.off = true;
+      p.up = true;
+      if (two.pts.size === 2 && !two.off) e.stopPropagation();
+      if (![...two.pts.values()].every(x => x.up)) return;
+      const t = two; two = null;
+      if (t.off || t.pts.size !== 2 || e.timeStamp - t.t0 > 500) return;
+      const [a, b] = [...t.pts.values()];
+      this.selectBetween(a.x0, a.y0, b.x0, b.y0);
+    };
+    window.addEventListener('pointerup', (e) => twoUp(e, false), true);
+    window.addEventListener('pointercancel', (e) => twoUp(e, true), true);
     // iPad Safari：素早く2回タップしても、画面全体が拡大されないように
     let lastEnd = 0;
     document.addEventListener('touchend', (e) => {
@@ -1837,6 +1872,27 @@ export class App {
     this.lastRangeTap = 0;
     this.view.hover(null);
     this.refreshOverlays(); this.updateUI();
+  }
+  // 画面の2か所（2本指で同時にタップした所）のあいだを選ぶ
+  //   2本とも同じ段・同じ声部の音符の玉の上 → その音符から音符まで / それ以外 → 小節の範囲（同じ小節なら、その1小節）
+  selectBetween(x1, y1, x2, y2) {
+    if (this.textEd) this.closeEditor();
+    const h1 = this.view.hit(this.view.locate(x1, y1)), h2 = this.view.hit(this.view.locate(x2, y2));
+    if (!h1 || !h2) return this.toast('2本指で、楽譜の五線の上をタップしてください');
+    // 玉の上か（符尾や小節の空いた所は「小節」）
+    const head = (h) => { const n = this.view.nearestEvent(h, 1.6), g = n?.g; return g && !g.rest && h.x >= g.x - 0.3 && h.x <= g.xr + 0.3 && g.notes.some(x => Math.abs(h.y - (g.oy + x.y)) < 0.7) ? n : null; };
+    const n1 = head(h1), n2 = head(h2);
+    if (n1 && n2 && n1.id !== n2.id) {
+      let f1 = E.findEvent(this.score, n1.id), f2 = E.findEvent(this.score, n2.id);
+      if (f1 && f2 && f1.p === f2.p && f1.s === f2.s && f1.v === f2.v) {
+        if (f2.m < f1.m || (f2.m === f1.m && f2.t < f1.t)) [f1, f2] = [f2, f1];
+        this.selectEvent(f1.ev.id, f2.ev.id);
+        return this.toast(`音符 ${this.eventSpanIds(f1.ev.id, f2.ev.id).length} 個を選びました`);
+      }
+    }
+    this.selectMeasureAt(h1.m, h1.r, h2.m, h2.r);
+    const s = this.state.sel;
+    this.toast(s.m1 === s.m2 ? `第${s.m1 + 1}小節を選びました` : `第${s.m1 + 1}〜${s.m2 + 1}小節を選びました`);
   }
   selectEvent(id, to = null) {
     const f = E.findEvent(this.score, id);
