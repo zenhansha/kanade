@@ -625,3 +625,5 @@ body.no-hints #hint { visibility: hidden; }
 .pf-qi .ri .gsvg, .pf-qc .ri .gsvg, .pf-qi .ri .rbg, .pf-qc .ri .rbg { height: 24px; width: auto; max-width: 28px; }
 .qat .gsvg, .qat .gsvg text, .pf-qi .gsvg, .pf-qc .gsvg { stroke: none !important; }
 .qat .gsvg text { fill: currentColor; }
+/* 上のバーにクイックアクセスと歯車が増えたので、iPad の横向き（1024px くらい）でも全部入るように詰める */
+@media (max-width: 1180px) { .tbar { gap: 1px; } .tbar .tb.icon { width: 36px; min-width: 36px; } #btnTempo { padding: 0 6px; } .rt { padding: 0 5px; font-size: 14px; } .tb.search { padding: 0 8px; margin-right: 0; } .qat { margin-left: 2px; } .qat .qb { min-width: 32px; padding: 0 4px; } }
