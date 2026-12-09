@@ -44,6 +44,7 @@ export function rebar(score, m, time) {
         spans.push({ abs: A0[k].start + sp.t, absEnd: e < M0 ? A0[e].start + sp.t2 : null, eAfter: e >= end ? e - end : null, sp });
       }
       if (sm.clef && k > m) clefs.push({ abs: A0[k].start, clef: sm.clef });
+      for (const c of sm.clefs || []) clefs.push({ abs: A0[k].start + c.t, clef: c.clef });
     }
     staffMarks.push({ p, s, st, dirs, spans, clefs, firstClef: st.measures[m]?.clef });
   }));
@@ -82,7 +83,12 @@ export function rebar(score, m, time) {
     const blank = [];
     for (let i = 0; i < count; i++) blank.push({ voices: [[measureRest(i === 0 ? firstLen : newLen)]] });
     if (sm.firstClef) blank[0].clef = sm.firstClef;
-    for (const c of sm.clefs) { const n = absToNew(c.abs); if (n.k < count) blank[n.k].clef = c.clef; }
+    for (const c of sm.clefs) {
+      const n = absToNew(c.abs);
+      if (n.k >= count) continue;
+      if (n.t === 0) blank[n.k].clef = c.clef;
+      else (blank[n.k].clefs = blank[n.k].clefs || []).push({ t: n.t, clef: c.clef });
+    }
     sm.st.measures.splice(m, end - m, ...blank);
   }
   // TAB の譜表は五線の小節数に合わせるだけ

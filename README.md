@@ -273,7 +273,7 @@ MIDI キーボードから来た番号は、その小節の調号を見て ♯�
 
 ## 開発メモ
 
-- テスト：`node tests/run.js`（60 件）
+- テスト：`node tests/run.js`（61 件）
 - アイコンを作り直す：`node tools/make_icons.mjs`
 - 記号メタデータを作り直す：`node tools/build_smufl.mjs <Bravura.json> <glyphnames.json>`
 

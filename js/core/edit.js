@@ -172,10 +172,14 @@ export function dropRedundant(score) {
     const m0 = st.measures[0];
     if (m0?.clef) { st.clef = m0.clef; delete m0.clef; }
     let cur = st.clef;
-    for (let i = 1; i < st.measures.length; i++) {
+    for (let i = 0; i < st.measures.length; i++) {
       const sm = st.measures[i];
-      if (!sm?.clef) continue;
-      if (sm.clef === cur) delete sm.clef; else cur = sm.clef;
+      if (!sm) continue;
+      if (i > 0 && sm.clef) { if (sm.clef === cur) delete sm.clef; else cur = sm.clef; }
+      if (sm.clefs) {
+        sm.clefs = sm.clefs.filter(x => { if (x.clef === cur) return false; cur = x.clef; return true; });
+        if (!sm.clefs.length) delete sm.clefs;
+      }
     }
   }
 }
@@ -191,7 +195,7 @@ export function deleteMeasures(score, from, to) {
   score.measures.splice(from, to - from + 1);
   for (const part of score.parts) for (const st of part.staves) {
     let clef = null;
-    for (let i = from; i <= to; i++) if (st.measures[i]?.clef) clef = st.measures[i].clef;
+    for (let i = from; i <= to; i++) { const x = st.measures[i]; if (x?.clef) clef = x.clef; if (x?.clefs?.length) clef = x.clefs[x.clefs.length - 1].clef; }
     st.measures.splice(from, to - from + 1);
     if (clef && st.measures[from] && !st.measures[from].clef) st.measures[from].clef = clef;
   }
@@ -439,11 +443,27 @@ export function setKey(score, m, fifths) {
 export function setTempo(score, m, bpm) {
   if (m === 0 || bpm) score.measures[m].tempo = { bpm: Math.max(20, Math.min(400, Math.round(bpm))) };
 }
-export function setClef(score, p, s, m, clef) {
+// t > 0 なら小節の途中（その音符の前）に置く
+export function setClef(score, p, s, m, clef, t = 0) {
   const st = score.parts[p].staves[s];
-  if (m === 0) { st.clef = clef; if (st.measures[0]) delete st.measures[0].clef; }
+  if (t > 0) {
+    const sm = st.measures[m];
+    const list = (sm.clefs || []).filter(x => x.t !== t);
+    list.push({ t, clef });
+    sm.clefs = list.sort((a, b) => a.t - b.t);
+  } else if (m === 0) { st.clef = clef; if (st.measures[0]) delete st.measures[0].clef; }
   else st.measures[m].clef = clef;
   dropRedundant(score);
+}
+// 小節の途中の音部記号を消す
+export function removeClef(score, p, s, m, t) {
+  const sm = score.parts[p].staves[s].measures[m];
+  if (!sm?.clefs) return false;
+  const n = sm.clefs.length;
+  sm.clefs = sm.clefs.filter(x => x.t !== t);
+  if (!sm.clefs.length) delete sm.clefs;
+  dropRedundant(score);
+  return n !== (sm.clefs?.length || 0);
 }
 export function setPickup(score, ticks) {
   if (ticks) score.measures[0].pickup = ticks; else delete score.measures[0].pickup;
@@ -473,7 +493,7 @@ export function pasteRange(score, clip, at) {
   const need = at.m + clip.count - score.measures.length;
   if (need > 0) appendMeasures(score, need);
   const A = measureAttrs(score);
-  const fresh = (sm) => { const c = clone(sm); delete c.clef; c.voices.forEach(v => v && v.forEach(e => { e.id = newId(); if (e.tuplet) e.tuplet = { ...e.tuplet }; })); remapTuplets(c); return c; };
+  const fresh = (sm) => { const c = clone(sm); delete c.clef; delete c.clefs; c.voices.forEach(v => v && v.forEach(e => { e.id = newId(); if (e.tuplet) e.tuplet = { ...e.tuplet }; })); remapTuplets(c); return c; };
   clip.rows.forEach((row, k) => {
     const target = at.staves[k];
     if (!target) return;
@@ -484,6 +504,8 @@ export function pasteRange(score, clip, at) {
       const c = fresh(sm);
       const keepClef = st.measures[m]?.clef;
       if (keepClef) c.clef = keepClef;
+      const keepClefs = st.measures[m]?.clefs;
+      if (keepClefs) c.clefs = keepClefs;
       st.measures[m] = c;
     });
   });

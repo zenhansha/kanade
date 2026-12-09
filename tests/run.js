@@ -1,5 +1,5 @@
 // 楽譜エンジンのテスト（node tests/run.js）。ブラウザなしで「中身の計算」が正しいかを確かめる
-import { createScore, measureAttrs, evTicks } from '../js/core/score.js';
+import { createScore, measureAttrs, evTicks, clefAtTick } from '../js/core/score.js';
 import * as E from '../js/core/edit.js';
 import { TPQ, spellMidi, splitSpan, pitchName, midiOf } from '../js/core/music.js';
 import { exportMusicXML, importMusicXML } from '../js/io/musicxml.js';
@@ -1077,6 +1077,36 @@ test('音符の記号（スタッカート・フェルマータ）も1つずつ�
   eq(am, ['ferm', 'stacc']);
   const svg = L.pages[0].svg || '';
   eq(typeof svg !== 'string' || svg.includes('data-id="art:' + ev.id + ':stacc"'), true, '選んだときに色が付くよう、記号に印');
+});
+
+test('小節の途中の音部記号：その音符から高さの位置が変わり、次の小節にも続く・選べる・書き出しても残る', () => {
+  const sc = createScore({ insts: ['piano'], measures: 3 });
+  const items = [];
+  for (let i = 0; i < 8; i++) items.push({ start: i * TPQ, end: (i + 1) * TPQ, pitches: [{ step: 'C', alter: 0, octave: 4 }] });
+  S.writeStream(sc, 0, 0, 0, items);
+  const st = sc.parts[0].staves[0];
+  E.setClef(sc, 0, 0, 0, 'bass', 2 * TPQ);           // 第1小節の3拍目からヘ音記号
+  eq(st.measures[0].clefs, [{ t: 2 * TPQ, clef: 'bass' }]);
+  const L = layoutScore(sc);
+  const ev = st.measures[0].voices[0];
+  const posOf = (e) => L.evGeom[e.id].notes[0].pos;
+  eq(posOf(ev[1]) !== posOf(ev[2]), true, '同じ C4 でも、ヘ音記号の後ろは位置が変わる');
+  eq(posOf(ev[2]), posOf(st.measures[1].voices[0][0]), '次の小節もヘ音記号のまま');
+  eq(L.marks.some(m => m.ref.type === 'attr' && m.ref.what === 'clef' && m.ref.t === 2 * TPQ), true, '選べる');
+  eq(clefAtTick(st, 1, 0), 'bass');
+  // 同じ音部記号を重ねても1つ、消すと元に戻る
+  E.setClef(sc, 0, 0, 0, 'bass', 3 * TPQ);
+  eq(st.measures[0].clefs.length, 1, '同じ記号は重ならない');
+  // MusicXML の往復
+  const back = importMusicXML(exportMusicXML(sc));
+  eq(back.parts[0].staves[0].measures[0].clefs, [{ t: 2 * TPQ, clef: 'bass' }], 'MusicXML でも小節の途中のまま');
+  // 拍子の組み直しでも同じ時間の位置に（2/4 にすると第2小節の頭）
+  const sc2 = JSON.parse(JSON.stringify(sc));
+  rebar(sc2, 0, { beats: 2, beatType: 4 });
+  eq(sc2.parts[0].staves[0].measures[1].clef, 'bass', '組み直すと小節の頭へ');
+  E.removeClef(sc, 0, 0, 0, 2 * TPQ);
+  eq(!!st.measures[0].clefs, false);
+  eq(clefAtTick(st, 1, 0), 'treble');
 });
 
 test('バージョン：js/version.js と sw.js のキャッシュ名がそろっている・新しいファイルもキャッシュする', () => {

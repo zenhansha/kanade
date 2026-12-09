@@ -212,8 +212,13 @@ export function exportMusicXML(score) {
           first = false;
           const beams = beamStates(voice, a.time);
           let tupOpen = null;
+          const midClefs = v === 0 && !isTab ? (st.measures[m]?.clefs || []).slice() : [];
           positions(voice).forEach((x, idx) => {
             const ev = x.ev;
+            while (midClefs.length && midClefs[0].t <= x.start) {
+              const c = CLEFS[midClefs.shift().clef] || CLEFS.treble;
+              out.push(`      <attributes><clef${nst > 1 ? ` number="${s + 1}"` : ''}><sign>${c.sign}</sign><line>${c.line}</line>${c.oct ? `<clef-octave-change>${c.oct}</clef-octave-change>` : ''}</clef></attributes>`);
+            }
             if (v === 0) flushDirs(x.end, x.start);
             const d = dur(x.end - x.start);
             const vn = s * 4 + v + 1;
@@ -513,7 +518,7 @@ export function importMusicXML(xmlText) {
             const ck = clefKeyFromXml(txt(c, 'sign'), num(c, 'line', 0), num(c, 'clef-octave-change', 0));
             if (m === 0 && pos === 0) part.staves[s].clef = ck;
             else if (pos === 0) { part.staves[s].measures[m] = part.staves[s].measures[m] || { voices: [] }; part.staves[s].measures[m].clef = ck; }
-            else pendingClef[s] = ck; // 小節の途中の変更は次の小節の頭で
+            else { const sm = part.staves[s].measures[m] = part.staves[s].measures[m] || { voices: [] }; (sm.clefs = sm.clefs || []).push({ t: pos, clef: ck }); } // 小節の途中の変更
           }
         } else if (el.name === 'backup') {
           pos -= toTicks(num(el, 'duration', 0));

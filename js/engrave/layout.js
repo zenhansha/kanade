@@ -20,7 +20,7 @@
 //          ページレイアウト（段の間隔・パートの間隔・1段の小節数・改ページ・前の段へ/次の段へ）
 import { SMUFL } from '../smufl.js';
 import { TPQ, TYPE_FLAGS, CLEFS, keyAlter, diatonic, isCompound, beatTicks } from '../core/music.js';
-import { measureAttrs, staffList, clefAt, evTicks, INST, RANGES } from '../core/score.js';
+import { measureAttrs, staffList, clefAt, clefAtTick, evTicks, INST, RANGES } from '../core/score.js';
 import { midiOf } from '../core/music.js';
 import { DRUM, drumOf, tabFrets } from '../core/perc.js';
 import { positions } from '../core/edit.js';
@@ -148,18 +148,23 @@ function beamGroups(pes, time) {
   return groups.filter(g => g.members.length > 1);
 }
 
+// 小節の途中の音部記号の幅（sp。小さめの記号）
+const MID_CLEF_W = 1.9;
+
 function prepStaffMeasure(sm, attr, clefKey, prevLast, kind = 'std') {
   if (kind === 'tab') return { multi: false, voices: [], tab: true };
   const perc = kind === 'perc';
-  const clef = CLEFS[clefKey] || CLEFS.treble;
+  const clef0 = CLEFS[clefKey] || CLEFS.treble;
+  const clefAtT = (t) => { let c = clef0; for (const x of sm.clefs || []) if (x.t <= t) c = CLEFS[x.clef] || c; return c; };
   const active = [];
   sm.voices.forEach((v, i) => { if (v && v.length) active.push(i); });
   const multi = active.length > 1;
   const res = { multi, voices: [] };
-  const mapNote = (n, k) => ({ n, k, dn: diatonic(n), pos: diatonic(n) - clef.mid, acc: null, side: 0 });
+  const mapNoteC = (clef) => (n, k) => ({ n, k, dn: diatonic(n), pos: diatonic(n) - clef.mid, acc: null, side: 0 });
   for (const v of active) {
     const pes = positions(sm.voices[v]).map(x => {
       const ev = x.ev;
+      const mapNote = mapNoteC(clefAtT(x.start));
       return {
         id: ev.id, ev, v, start: x.start, end: x.end, rest: ev.rest, mr: !!ev.mr, type: ev.type, dots: ev.dots || 0,
         flags: TYPE_FLAGS[ev.type] || 0, tuplet: ev.tuplet || null,
@@ -378,6 +383,13 @@ export function layoutScore(score0, opts = {}) {
       const o = on.get(d.t);
       if (o) o.rightW = Math.max(o.rightW, chordWidth(d.text) + 0.8);
     }));
+    // 小節の途中の音部記号：その音符の左に小さい音部記号の場所をあける
+    SL.forEach(row => (row.staff.measures[m]?.clefs || []).forEach(c => {
+      const o = on.get(c.t);
+      if (!o || o.clefOff) return;
+      o.clefOff = o.leftW + MID_CLEF_W + 0.25;
+      o.leftW = o.clefOff + 0.1;
+    }));
     const len = A[m].len;
     const spf = (score.settings.spacing || 1) * (score.measures[m].stretch || 1);
     let ons = [...on.values()].sort((a, b) => a.t - b.t);
@@ -396,7 +408,7 @@ export function layoutScore(score0, opts = {}) {
     if (allMr) cw = Math.max(cw, 8 * spf);
     if (score.measures[m].repeatEnd) cw += 1.4;
     const startPad = 1.1 + (score.measures[m].repeatStart ? 1.5 : 0);
-    MS[m] = { ons: ons.map((o, i) => ({ t: o.t, x: xs[i] })), ideals, cw, startPad, allMr };
+    MS[m] = { ons: ons.map((o, i) => ({ t: o.t, x: xs[i], clefOff: o.clefOff || 0 })), ideals, cw, startPad, allMr };
   }
   // 段の途中で拍子・調・音部記号が変わる小節の頭に必要な幅
   const chgW = (m) => {
@@ -492,7 +504,7 @@ export function layoutScore(score0, opts = {}) {
       const xStart = x;
       const cx = x + c + ms.startPad;
       let shift = 0;
-      const ons = ms.ons.map((o, i) => { const r = { t: o.t, x: cx + o.x + shift }; shift += (add * ms.ideals[i]) / sumIdeal; return r; });
+      const ons = ms.ons.map((o, i) => { const r = { t: o.t, x: cx + o.x + shift, clefOff: o.clefOff }; shift += (add * ms.ideals[i]) / sumIdeal; return r; });
       const w = c + nat + add;
       ms.geo = { sys: k, x0: xStart, x1: xStart + w, cx, ons, len: A[m].len, chg: c, grp: g || null };
       x += w;
@@ -590,6 +602,14 @@ export function layoutScore(score0, opts = {}) {
             out.push(`<g data-id="${key}">${g.join('')}</g>`);
             marks.push({ key, ref: { type: 'attr', what: 'time', m }, k, r, x0: x - 0.2, x1: x + timeSigWidth(A[m].time) + 0.2, y0: tdy - 0.3, y1: tdy + 4.3 });
           }
+        }
+        if (rowKind[r] === 'std' && !geo.grp) for (const c of row.staff.measures[m]?.clefs || []) {
+          const o = geo.ons.find(q => q.t === c.t);
+          const ci2 = CLEFS[c.clef];
+          if (!o || !ci2) continue;
+          const x = o.x - (o.clefOff || MID_CLEF_W + 0.3), key = `a:clef:${m}:${r}:${c.t}`;
+          out.push(`<g data-id="${key}">${glyph(ci2.glyph, x, yOf(ci2.glyphPos), 'gs')}</g>`);
+          marks.push({ key, ref: { type: 'attr', what: 'clef', m, t: c.t, p: row.p, s: row.s }, k, r, x0: x - 0.3, x1: x + MID_CLEF_W + 0.2, y0: -1, y1: 5 });
         }
         if (rowKind[r] === 'tab') { if (!geo.grp) drawTabMeasure(out, k, r, row, m); return; }
         if (geo.grp) { drawMultiRest(out, k, r, row, m, geo); return; }
@@ -1802,7 +1822,9 @@ export function layoutScore(score0, opts = {}) {
   for (const mk of marks) { const si = sysInfo[mk.k]; mk.page = si.page; mk.oy = si.staffYs[mk.r]; }
   return {
     pages: pageSvgs, systems: sysInfo, measures, rows: SL.map((row, r) => ({ p: row.p, s: row.s, kind: rowKind[r], h: rowH[r], src: tabSrc[r], tuning: row.staff.tuning || null })), clefs, evGeom, marks, attrs: A, pageW, pageH,
-    fifthsAt: fifthsR, rowTrans, partView: !!showParts, transposed: !!opts.transposed, continuous: cont,
+    fifthsAt: fifthsR, rowTrans,
+    // タップした横位置（sp）で有効な音部記号（小節の途中で変わっていても）
+    clefAtX: (r, m, x) => { const geo = MS[m]?.geo; let t = 0; for (const o of geo?.ons || []) if (o.x - 0.3 <= x) t = o.t; return rowKind[r] === 'std' ? clefAtTick(SL[r].staff, m, t) : clefs[m][r]; }, partView: !!showParts, transposed: !!opts.transposed, continuous: cont,
   };
 }
 

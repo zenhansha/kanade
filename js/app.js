@@ -1,5 +1,5 @@
 // アプリ本体：状態（楽譜・カーソル・選択・入力設定）を持ち、操作を楽譜に反映して再描画する
-import { createScore, measureAttrs, INST, clefInfo, staffList, clefAt, measureRest, newId } from './core/score.js';
+import { createScore, measureAttrs, INST, clefInfo, staffList, clefAt, clefAtTick, measureRest, newId } from './core/score.js';
 import { rebar } from './core/rebar.js';
 import * as E from './core/edit.js';
 import * as K from './core/marks.js';
@@ -829,8 +829,8 @@ export class App {
       const at = `第${ref.m + 1}小節から`;
       if (ref.what === 'key') return `調号（${keyNameJa(A.fifths)}・${at}）`;
       if (ref.what === 'time') return `拍子記号（${A.time.symbol === 'common' ? 'C' : A.time.symbol === 'cut' ? '¢' : A.time.beats + '/' + A.time.beatType}・${at}）`;
-      const c = clefAt(this.score.parts[ref.p].staves[ref.s], ref.m);
-      return `音部記号（${CLEFS[c]?.ja || c}・${at}）`;
+      const c = clefAtTick(this.score.parts[ref.p].staves[ref.s], ref.m, ref.t || 0);
+      return `音部記号（${CLEFS[c]?.ja || c}・${ref.t ? `第${ref.m + 1}小節の${this.dialogs.beatName(ref.m, ref.t)}から` : at}）`;
     }
     if (ref.type === 'art') return `${K.ARTICS[ref.a]?.ja || '記号'}（音符の記号）`;
     if (ref.type === 'lyr') { const f = E.findEvent(this.score, ref.id); return `歌詞「${f?.ev.lyr?.[ref.verse]?.t || ''}」（${ref.verse + 1}番）`; }
@@ -847,13 +847,14 @@ export class App {
     const r = st.sel?.ref;
     if (!r) return;
     const name = this.markName(r);
-    if (r.type === 'attr' && r.m === 0) return this.toast('曲の最初の記号は消せません。「変更…」（ダブルタップ）で変えてください', 3200);
+    if (r.type === 'attr' && r.m === 0 && !r.t) return this.toast('曲の最初の記号は消せません。「変更…」（ダブルタップ）で変えてください', 3200);
     this.edit('記号の削除', () => {
       if (r.type === 'attr') {
         // その小節の変更をやめて、前の小節と同じに戻す（拍子は音符を組み直して、音が消えないように）
         const A = measureAttrs(this.score);
         if (r.what === 'key') { E.setKey(this.score, r.m, A[r.m - 1].fifths); return true; }
         if (r.what === 'time') { rebar(this.score, r.m, A[r.m - 1].time); E.dropRedundant(this.score); return true; }
+        if (r.t) return E.removeClef(this.score, r.p, r.s, r.m, r.t);
         const sm = this.score.parts[r.p].staves[r.s].measures[r.m];
         if (!sm?.clef) return false;
         delete sm.clef; E.dropRedundant(this.score); return true;
@@ -881,6 +882,7 @@ export class App {
     const r = st.sel?.ref;
     if (!r) return;
     if (r.type === 'lyr') return this.startLyrics(r.id, r.verse);
+    if (r.type === 'attr' && r.what === 'clef' && r.t) return this.dialogs.clef({ p: r.p, s: r.s, m: r.m, t: r.t });
     if (r.type === 'attr') {
       // その小節（音部記号はその譜表）を選んでから、いつもの変更の画面を開く
       const row = r.what === 'clef' ? Math.max(0, this.L.rows.findIndex(x => x.p === r.p && x.s === r.s)) : 0;
@@ -1728,8 +1730,8 @@ export class App {
     else if (mk.ref.type === 'attr') {
       const r = mk.ref;
       items.push({ label: '変更…', kbd: 'Enter', run: () => this.editMark() });
-      if (r.m > 0) {
-        if (r.what !== 'time' || this.measuresEmpty(r.m)) items.push({ label: '第1小節からこれにする', run: () => this.attrFromStart() });
+      if (r.m > 0 || r.t) {
+        if (!r.t && (r.what !== 'time' || this.measuresEmpty(r.m))) items.push({ label: '第1小節からこれにする', run: () => this.attrFromStart() });
         items.push({ label: '削除（前と同じに戻す）', kbd: 'Delete', run: () => this.deleteMark() });
       }
       return this.dialogs.menu({ x: e.clientX, y: e.clientY }, items);
@@ -1757,6 +1759,7 @@ export class App {
     const sel = st.sel;
     const f = sel.kind === 'event' && E.findEvent(this.score, sel.id);
     const isNote = f && !f.ev.rest;
+    const fst0 = () => f && this.score.parts[f.p].staves[f.s];
     const from = this.selLoc().m;
     const items = [
       ...(prev ? [{ label: '前に選んだ所からここまで選ぶ', kbd: 'Shift+クリック', run: () => { st.sel = prev; this.tapSelect(h, { shiftKey: true }, null); } }] : []),
@@ -1792,6 +1795,7 @@ export class App {
     if (f?.ev.grace) items.push({ label: '装飾音符を消す', run: () => this.edit('装飾音符の削除', () => { delete E.findEvent(this.score, f.ev.id).ev.grace; }) });
     if (f?.ev.art) items.push({ label: 'アーティキュレーションを全部外す', run: () => this.edit('アーティキュレーション', () => K.clearArtics(this.score, this.selIds())) });
     items.push({ label: '反復記号・カッコ…', run: () => this.dialogs.repeats() });
+    if (f && fst0()?.tabOf == null && fst0()?.clef !== 'percussion') items.push({ label: f.t ? 'この音符から音部記号を変える…' : 'この小節から音部記号を変える…', run: () => this.dialogs.clef() });
     // Phase 4
     if (isNote) items.push({ label: '符尾の向きを反転', kbd: 'Shift+X', run: () => this.flipStem() }, { label: '音程を重ねる…', kbd: '▸', run: () => this.dialogs.menu(pt, [{ head: '音程を重ねる' }, ...[3, 4, 5, 6, 8].map(n => ({ label: `上に ${n === 8 ? 'オクターブ' : n + '度'}`, run: () => this.addInterval(n, 1) })), ...[3, 6, 8].map(n => ({ label: `下に ${n === 8 ? 'オクターブ' : n + '度'}`, run: () => this.addInterval(n, -1) }))]) });
     if (f || sel.kind === 'range') items.push({ label: 'くり返し（すぐ後ろにもう一度）', kbd: 'R', run: () => this.repeatSelection() });
@@ -1957,12 +1961,19 @@ export class App {
   // 音部記号・調号・拍子を、選んでいる小節（入力モードならカーソルの小節）から変える
   insertClef(clef) {
     const loc = this.state.mode === 'input' ? this.state.caret : this.selLoc();
-    if (!loc) return this.toast('音部記号を変える譜表の小節を選んでください');
+    if (!loc) return this.toast('音部記号を変える譜表の小節（か音符）を選んでください');
     const s = this.state.sel;
+    // 音符を選んでいる（入力モードならカーソル）：その音符の前から。小節を選んでいる：小節の頭から
+    const t = this.state.mode === 'input' || s?.kind === 'event' ? loc.t || 0 : 0;
     const rows = s?.kind === 'range' ? this.L.rows.slice(s.r1, s.r2 + 1).filter(r => r.kind !== 'tab') : [{ p: loc.p, s: loc.s }];
-    this.edit('音部記号', () => { for (const r of rows) E.setClef(this.score, r.p, r.s, loc.m, clef); });
+    if (s?.kind === 'mark' && s.ref.type === 'attr' && s.ref.what === 'clef') {
+      const r = s.ref;
+      this.edit('音部記号', () => E.setClef(this.score, r.p, r.s, r.m, clef, r.t || 0));
+      return this.toast(`${CLEFS[clef]?.ja || '音部記号'}に変えました`);
+    }
+    this.edit('音部記号', () => { for (const r of rows) E.setClef(this.score, r.p, r.s, loc.m, clef, t); });
     this.setLastPitchForStaff();
-    this.toast(`${CLEFS[clef]?.ja || '音部記号'}（第${loc.m + 1}小節から）`);
+    this.toast(`${CLEFS[clef]?.ja || '音部記号'}（第${loc.m + 1}小節${t ? 'の' + this.dialogs.beatName(loc.m, t) : ''}から）`);
   }
   insertKey(fifths) {
     const m = this.targetMeasure();

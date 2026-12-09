@@ -166,9 +166,21 @@ export function measureAttrs(score) {
 }
 
 // その譜表・小節で有効な音部記号
+// 小節の頭の音部記号は sm.clef、小節の途中で変えたものは sm.clefs = [{ t（小節の頭からのティック）, clef }]（t の早い順）
 export function clefAt(staff, mi) {
-  for (let i = mi; i >= 0; i--) if (staff.measures[i] && staff.measures[i].clef) return staff.measures[i].clef;
+  for (let i = mi; i >= 0; i--) {
+    const sm = staff.measures[i];
+    if (!sm) continue;
+    if (i < mi && sm.clefs && sm.clefs.length) return sm.clefs[sm.clefs.length - 1].clef; // 前の小節の途中で変わったまま
+    if (sm.clef) return sm.clef;
+  }
   return staff.clef;
+}
+// その小節の t の位置で有効な音部記号
+export function clefAtTick(staff, mi, t) {
+  let c = clefAt(staff, mi);
+  for (const x of staff.measures[mi]?.clefs || []) if (x.t <= t) c = x.clef;
+  return c;
 }
 export function clefInfo(key) { return CLEFS[key] || CLEFS.treble; }
 

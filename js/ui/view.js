@@ -146,7 +146,7 @@ export class ScoreView {
       const src = L.rows[row.src];
       return { ...best, r: row.src, staffY: L.systems[best.k].staffYs[row.src], m, p: src.p, s: src.s, pos: 0, pitch: spellMidi(tun[str], fifths), tabStr: str + 1, x: pt.x, y: pt.y, page: pt.page };
     }
-    const clef = clefInfo(L.clefs[m][best.r]);
+    const clef = clefInfo(L.clefAtX ? L.clefAtX(best.r, m, pt.x) : L.clefs[m][best.r]);
     const pos = Math.round((best.staffY + 2 - pt.y) * 2);
     const dn = clef.mid + pos;
     // 記譜音表示のときは、その譜表に見えている調号で読む
