@@ -4,7 +4,7 @@
 // GitHub Pages は「10分間は前のファイルを使ってよい」と返すので、アプリ本体はブラウザのキャッシュを通さず、
 // 毎回サーバーに確かめる（変わっていなければ 304 で軽い）。これで公開した版がすぐ iPad にも届く。
 // APP の数は js/version.js の VERSION と同じにする（テストで確かめている）。
-const APP = 'kanade-app-v11';
+const APP = 'kanade-app-v12';
 const SOUNDS = 'kanade-sounds-v1';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/Bravura.woff2', 'icons/icon.svg', 'icons/icon-192.png',

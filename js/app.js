@@ -220,6 +220,9 @@ export class App {
     this.L = layoutScore(this.score, { measureText: this.measureText, parts: vo.part != null ? [vo.part] : null, transposed: vo.transposed, multiRest: vo.multiRest, rangeCheck: vo.rangeCheck, continuous: vo.arrange === 'scroll' });
     this.view.render(this.L);
     this.layoutMs = performance.now() - t0;
+    // 選んでいた記号が変更でなくなったら、選択を外す（消えた記号を選んだままにしない）
+    const s = this.state.sel;
+    if (s?.kind === 'mark') { const mk = this.L.marks.find(x => x.key === s.key); if (mk) s.ref = mk.ref; else this.state.sel = null; }
     this.refreshOverlays();
     this.updateUI();
   }
@@ -310,8 +313,15 @@ export class App {
     const st = this.state;
     if (st.mode === 'input') return st.caret.m;
     if (st.sel?.kind === 'range') return st.sel.m1;
-    if (st.sel?.kind === 'event') return this.selLoc()?.m ?? 0;
+    if (st.sel?.kind === 'event' || st.sel?.kind === 'mark') return this.selLoc()?.m ?? 0;
     return 0;
+  }
+  // 選んでいる記号が描かれている行（譜表）
+  markRow() {
+    const s = this.state.sel;
+    if (s?.kind !== 'mark') return null;
+    const mk = this.L.marks.find(x => x.key === s.key);
+    return (mk && this.L.rows[mk.r]) || this.L.rows[0];
   }
   selLoc() {
     const s = this.state.sel;
@@ -320,8 +330,10 @@ export class App {
     if (s.kind === 'range') { const row = this.L.rows[s.r1]; return { p: row.p, s: row.s, m: s.m1, v: 0, t: 0 }; }
     if (s.kind === 'mark') {
       const r = s.ref;
-      if (r.type === 'lyr') { const f = E.findEvent(this.score, r.id); return f ? { p: f.p, s: f.s, m: f.m, v: f.v, t: f.t } : null; }
-      if (r.type === 'meas') return { p: this.L.rows[0].p, s: this.L.rows[0].s, m: r.m, v: 0, t: 0 };
+      if (r.type === 'lyr' || r.type === 'art') { const f = E.findEvent(this.score, r.id); return f ? { p: f.p, s: f.s, m: f.m, v: f.v, t: f.t } : null; }
+      if (r.type === 'attr' && r.what === 'clef') return { p: r.p, s: r.s, m: r.m, v: 0, t: r.t || 0 };
+      // 調号・拍子・テンポ・練習番号など（どの譜表にも出る記号）：押した行の譜表
+      if (r.p == null) { const row = this.markRow(); return { p: row.p, s: row.s, m: r.m, v: 0, t: 0 }; }
       const sm = this.score.parts[r.p]?.staves[r.s]?.measures[r.m];
       const t = r.type === 'dir' ? sm?.dirs?.[r.idx]?.t : sm?.spans?.[r.idx]?.t;
       return { p: r.p, s: r.s, m: r.m, v: 0, t: t || 0 };
@@ -882,14 +894,8 @@ export class App {
     const r = st.sel?.ref;
     if (!r) return;
     if (r.type === 'lyr') return this.startLyrics(r.id, r.verse);
-    if (r.type === 'attr' && r.what === 'clef' && r.t) return this.dialogs.clef({ p: r.p, s: r.s, m: r.m, t: r.t });
-    if (r.type === 'attr') {
-      // その小節（音部記号はその譜表）を選んでから、いつもの変更の画面を開く
-      const row = r.what === 'clef' ? Math.max(0, this.L.rows.findIndex(x => x.p === r.p && x.s === r.s)) : 0;
-      this.state.sel = { kind: 'range', m1: r.m, m2: r.m, r1: row, r2: row, a: r.m, ra: row };
-      this.refreshOverlays(); this.updateUI();
-      return r.what === 'key' ? this.dialogs.keySig() : r.what === 'time' ? this.dialogs.timeSig() : this.dialogs.clef();
-    }
+    // 調号・拍子・音部記号：選んだまま、その記号の小節（音部記号はその位置）の変更の画面を開く
+    if (r.type === 'attr') return r.what === 'key' ? this.dialogs.keySig() : r.what === 'time' ? this.dialogs.timeSig() : this.dialogs.clef();
     if (r.type === 'art') return this.toast('長押しメニュー（右クリック）の「削除」か Delete で消せます');
     if (r.type === 'meas' && r.what === 'tempo') { this.state.sel = { kind: 'range', m1: r.m, m2: r.m, r1: 0, r2: 0, a: r.m, ra: 0 }; return this.dialogs.tempo(); }
     if (r.type === 'meas' && r.what === 'reh') { const ms = this.score.measures[r.m]; return this.dialogs.ask('練習番号', '空にすると自動（A, B, C …）', ms.reh?.text || '', (v) => this.edit('練習番号', () => { ms.reh = v ? { text: v } : {}; })); }
@@ -1727,17 +1733,152 @@ export class App {
       { label: '終わりを1つ左へ', kbd: '←', run: () => this.nudgeMark(-1, 'end') },
       { label: '始まりを1つ右へ', kbd: 'Shift+→', run: () => this.nudgeMark(1, 'start') },
       { label: '始まりを1つ左へ', kbd: 'Shift+←', run: () => this.nudgeMark(-1, 'start') }, '-');
-    else if (mk.ref.type === 'attr') {
-      const r = mk.ref;
-      items.push({ label: '変更…', kbd: 'Enter', run: () => this.editMark() });
+    const pt = { x: e.clientX, y: e.clientY };
+    const sub = (fn) => () => this.dialogs.menu(pt, fn());
+    const r = mk.ref;
+    if (r.type === 'attr') {
+      // その場で別の記号に変える（一覧から1回で）
+      if (r.what === 'clef') items.push({ label: '別の音部記号に変える', kbd: '▸', run: sub(() => this.clefItems(this.clefTarget())) });
+      if (r.what === 'key') items.push({ label: '別の調号に変える', kbd: '▸', run: sub(() => this.keyItems()) });
+      if (r.what === 'time') items.push({ label: '別の拍子に変える', kbd: '▸', run: sub(() => this.timeItems()) });
+      items.push({ label: '変更の画面を開く…', kbd: 'Enter', run: () => this.editMark() });
       if (r.m > 0 || r.t) {
         if (!r.t && (r.what !== 'time' || this.measuresEmpty(r.m))) items.push({ label: '第1小節からこれにする', run: () => this.attrFromStart() });
         items.push({ label: '削除（前と同じに戻す）', kbd: 'Delete', run: () => this.deleteMark() });
       }
-      return this.dialogs.menu({ x: e.clientX, y: e.clientY }, items);
-    } else if (mk.ref.type !== 'art') items.push({ label: '編集…', kbd: 'Enter', run: () => this.editMark() });
-    items.push({ label: '削除', kbd: 'Delete', run: () => this.deleteMark() });
-    this.dialogs.menu({ x: e.clientX, y: e.clientY }, items);
+    } else {
+      if (r.type !== 'art' && !isSpan) items.push({ label: '編集…', kbd: 'Enter', run: () => this.editMark() });
+      items.push({ label: '削除', kbd: 'Delete', run: () => this.deleteMark() });
+    }
+    // 記号が付いている音符・小節へ
+    const loc = this.selLoc();
+    items.push('-');
+    if ((r.type === 'art' || r.type === 'lyr') && E.findEvent(this.score, r.id)) items.push({ label: 'この音符を選ぶ', run: () => this.selectEvent(r.id) });
+    if (loc && r.type !== 'attr') items.push({ label: 'ここから音部記号を変える', kbd: '▸', run: sub(() => this.clefItems(this.clefTarget())) });
+    if (loc) {
+      const row = this.rowOf(loc.p, loc.s);
+      items.push({ label: `この小節（第${loc.m + 1}小節）のメニュー`, kbd: '▸', run: () => { this.selectMeasureAt(loc.m, row); this.dialogs.menu(pt, this.rangeItems(pt, this.state.sel)); } });
+    }
+    this.dialogs.menu(pt, items);
+  }
+
+  // ───────── 長押し（右クリック）メニューの部品 ─────────
+  staffLabel(p, s) {
+    const part = this.score.parts[p];
+    if (!part) return '';
+    return part.name + (part.staves.length > 1 ? `・${s === 0 ? '上段' : s === 1 ? '下段' : s + 1 + '段目'}` : '');
+  }
+  rowOf(p, s) { return Math.max(0, this.L.rows.findIndex(x => x.p === p && x.s === s)); }
+  selectMeasureAt(m, r, m2 = m, r2 = r) {
+    this.state.sel = { kind: 'range', m1: Math.min(m, m2), m2: Math.max(m, m2), r1: Math.min(r, r2), r2: Math.max(r, r2), a: m, ra: r };
+    this.lastRangeTap = 0;
+    this.view.hover(null);
+    this.refreshOverlays(); this.updateUI();
+  }
+  selectEvent(id, to = null) {
+    const f = E.findEvent(this.score, id);
+    if (!f) return;
+    this.state.sel = { kind: 'event', id, noteIndex: null, ...(to && to !== id ? { to } : {}) };
+    this.state.voice = f.v;
+    this.refreshOverlays(); this.updateUI();
+  }
+  // 音部記号の一覧（tg の場所から。今の記号に ✓）。押すとすぐ変わる
+  clefItems(tg) {
+    if (!tg) return [{ head: '音部記号を変える所を選んでください' }];
+    const stf = this.score.parts[tg.p]?.staves[tg.s];
+    if (!stf || stf.tabOf != null) return [{ head: 'TAB 譜には音部記号を置けません' }];
+    const cur = clefAtTick(stf, tg.m, tg.t || 0);
+    const where = tg.t ? `第${tg.m + 1}小節の${this.dialogs.beatName(tg.m, tg.t)}から` : `第${tg.m + 1}小節の頭から`;
+    return [{ head: `音部記号（${where}）` }, ...Object.entries(CLEFS).filter(([k]) => k !== 'tab' && k !== 'percussion')
+      .map(([k, c]) => ({ label: (k === cur ? '✓ ' : '') + c.ja, run: () => this.insertClef(k, tg) }))];
+  }
+  keyItems() {
+    const m = this.targetMeasure(), cur = this.L.attrs[m]?.fifths ?? 0;
+    return [{ head: `調号（第${m + 1}小節から）` },
+      ...Array.from({ length: 15 }, (_, i) => i - 7).map(f => ({ label: `${f === cur ? '✓ ' : ''}${f > 0 ? '♯' + f : f < 0 ? '♭' + -f : '±0'}　${keyNameJa(f)}`, run: () => this.insertKey(f) })),
+      '-', { label: '音符も一緒に移調して変える…', run: () => this.dialogs.keySig() }];
+  }
+  timeItems() {
+    const m = this.targetMeasure(), cur = this.L.attrs[m]?.time;
+    const name = (t) => t.symbol === 'common' ? 'C（4/4）' : t.symbol === 'cut' ? '¢（2/2）' : `${t.beats}/${t.beatType}`;
+    const list = [[4, 4], [3, 4], [2, 4], [2, 2], [6, 8], [3, 8], [9, 8], [12, 8], [5, 4]].map(([beats, beatType]) => ({ beats, beatType }))
+      .concat([{ beats: 4, beatType: 4, symbol: 'common' }, { beats: 2, beatType: 2, symbol: 'cut' }]);
+    return [{ head: `拍子（第${m + 1}小節から・音符は組み直す）` },
+      ...list.map(t => ({ label: (cur && name(cur) === name(t) ? '✓ ' : '') + name(t), run: () => this.insertTime(t) })),
+      '-', { label: 'そのほかの拍子…', run: () => this.dialogs.timeSig() }];
+  }
+  pitchItems() {
+    return [{ head: '音の高さを変える' },
+      { label: '半音上げる', kbd: '↑', run: () => this.shiftPitch('semi', 1) },
+      { label: '半音下げる', kbd: '↓', run: () => this.shiftPitch('semi', -1) },
+      { label: '調の音で1つ上げる', kbd: 'Alt+↑', run: () => this.shiftPitch('step', 1) },
+      { label: '調の音で1つ下げる', kbd: 'Alt+↓', run: () => this.shiftPitch('step', -1) },
+      { label: '1オクターブ上げる', kbd: 'Ctrl+↑', run: () => this.shiftPitch('octave', 1) },
+      { label: '1オクターブ下げる', kbd: 'Ctrl+↓', run: () => this.shiftPitch('octave', -1) }];
+  }
+  markItems(pt, sel) {
+    return [{ head: '記号を付ける' },
+      { label: 'アーティキュレーション…', kbd: '▸', run: () => this.ribbon.openGallery('artic', pt) },
+      { label: '装飾記号・トリル…', kbd: '▸', run: () => this.ribbon.openGallery('orn', pt) },
+      { label: '強弱・表情記号…', kbd: 'X', run: () => this.dialogs.marksMenu('expr', pt) },
+      { label: sel.to || sel.kind === 'range' ? 'スラー（選んだ範囲）' : 'スラー（次の音符まで）', kbd: 'S', run: () => this.addSpan('slur') },
+      { label: 'クレッシェンド ／ デクレッシェンド…', kbd: '< >', run: () => this.dialogs.marksMenu('lines', pt) },
+      { label: '歌詞を入力', kbd: 'L', run: () => this.startLyrics() },
+      { label: '記号パレットを開く', kbd: 'F9', run: () => this.ribbon.togglePanel(true) }];
+  }
+  // 選ぶ範囲を変える（小節の範囲）
+  rangeSelItems(sel) {
+    const last = this.score.measures.length - 1, rl = this.L.rows.length - 1;
+    const set = (m1, m2, r1, r2) => () => this.selectMeasureAt(m1, r1, m2, r2);
+    const sys = this.L.systems[this.L.measures[sel.m1]?.sys];
+    return [{ head: '選ぶ範囲' },
+      ...(sel.m2 < last ? [{ label: '次の小節まで広げる', run: set(sel.m1, sel.m2 + 1, sel.r1, sel.r2) }] : []),
+      ...(sel.m1 > 0 ? [{ label: '前の小節まで広げる', run: set(sel.m1 - 1, sel.m2, sel.r1, sel.r2) }] : []),
+      ...(sel.m1 !== sel.m2 ? [{ label: `第${sel.m1 + 1}小節だけにする`, run: set(sel.m1, sel.m1, sel.r1, sel.r2) }] : []),
+      ...(sys ? [{ label: 'この段（行）の小節を全部', run: set(sys.ms[0], sys.ms[sys.ms.length - 1], sel.r1, sel.r2) }] : []),
+      ...(sel.m2 < last ? [{ label: '曲の最後まで', run: set(sel.m1, last, sel.r1, sel.r2) }] : []),
+      ...(rl > 0 && (sel.r1 > 0 || sel.r2 < rl) ? [{ label: '全部のパート（縦に全部）', run: set(sel.m1, sel.m2, 0, rl) }] : []),
+      ...(sel.r1 !== sel.r2 ? [{ label: `${this.staffLabel(this.L.rows[sel.r1].p, this.L.rows[sel.r1].s)}だけにする`, run: set(sel.m1, sel.m2, sel.r1, sel.r1) }] : []),
+      { label: 'すべて選択', kbd: 'Ctrl+A', run: () => this.selectAll() },
+      { label: '範囲を広げる（次にタップした所まで）', run: () => this.startExtend() }];
+  }
+  // 小節を選んでいるときのメニュー
+  rangeItems(pt, sel) {
+    const sub = (fn) => () => this.dialogs.menu(pt, fn());
+    const what = sel.m1 === sel.m2 ? `第${sel.m1 + 1}小節` : `第${sel.m1 + 1}〜${sel.m2 + 1}小節`;
+    const row = this.L.rows[sel.r1];
+    const who = sel.r1 === sel.r2 ? this.staffLabel(row.p, row.s) : `${sel.r2 - sel.r1 + 1}段`;
+    const clefOk = this.L.rows.slice(sel.r1, sel.r2 + 1).some(x => this.score.parts[x.p]?.staves[x.s]?.tabOf == null);
+    return [
+      { head: `${what}（${who}）` },
+      { label: 'ここから入力', kbd: 'Enter', run: () => this.setMode('input') },
+      { label: 'ここから再生', run: () => { if (this.player.playing) this.player.stop(); this.playFrom = sel.m1; this.togglePlay(); } },
+      { label: this.loop ? 'くり返し再生をやめる' : `${what}をくり返し再生`, run: () => this.toggleLoop() },
+      '-',
+      { label: `${what}をコピー`, kbd: 'Ctrl+C', run: () => this.copy(false) },
+      { label: `${what}を切り取り`, kbd: 'Ctrl+X', run: () => this.copy(true) },
+      ...(this.clip ? [{ label: 'ここに貼り付け', kbd: 'Ctrl+V', run: () => this.paste() }] : []),
+      { label: `${what}をすぐ後ろに複製`, kbd: 'R', run: () => this.repeatSelection() },
+      { label: '中身を消す（休符にする）', kbd: 'Delete', run: () => this.deleteSel() },
+      '-',
+      { label: '選ぶ範囲を変える', kbd: '▸', run: sub(() => this.rangeSelItems(sel)) },
+      { label: '音の高さを変える', kbd: '▸', run: sub(() => this.pitchItems()) },
+      { label: '記号を付ける', kbd: '▸', run: sub(() => this.markItems(pt, sel)) },
+      '-',
+      ...(clefOk ? [{ label: '音部記号を変える', kbd: '▸', run: sub(() => this.clefItems({ p: row.p, s: row.s, m: sel.m1, t: 0 })) }] : []),
+      { label: '調号を変える', kbd: '▸', run: sub(() => this.keyItems()) },
+      { label: '拍子を変える', kbd: '▸', run: sub(() => this.timeItems()) },
+      { label: 'テンポを変える…', run: () => this.dialogs.tempo() },
+      '-',
+      { label: `${what}の前に1小節入れる`, run: () => { this.edit('小節の挿入', () => E.appendMeasures(this.score, 1, sel.m1)); this.toast(`第${sel.m1 + 1}小節の前に1小節入れました`); } },
+      { label: `${what}の後ろに1小節入れる`, run: () => { this.edit('小節の挿入', () => E.appendMeasures(this.score, 1, sel.m2 + 1)); this.toast(`第${sel.m2 + 1}小節の後ろに1小節入れました`); } },
+      { label: `${what}を削除（全パート）`, run: () => this.dialogs.deleteMeasures() },
+      '-',
+      { label: '反復記号・カッコ・D.S.…', run: () => this.dialogs.repeats(sel.m1) },
+      { label: this.score.measures[sel.m1].reh ? '練習番号を外す' : '練習番号を付ける', run: () => this.toggleRehearsal() },
+      { label: '一括編集', kbd: '▸', run: sub(() => [{ head: '一括編集' }, ...this.tools.massItems()]) },
+      { label: '小節線・改段・段の間隔など', kbd: '▸', run: () => this.dialogs.measureMenu(pt) },
+    ];
   }
 
   // 右クリックメニュー（Finale の右クリックと同じ感覚で、よく使う操作をその場で）
@@ -1757,55 +1898,59 @@ export class App {
       this.refreshOverlays(); this.updateUI();
     }
     const sel = st.sel;
-    const f = sel.kind === 'event' && E.findEvent(this.score, sel.id);
-    const isNote = f && !f.ev.rest;
-    const fst0 = () => f && this.score.parts[f.p].staves[f.s];
-    const from = this.selLoc().m;
-    const items = [
-      ...(prev ? [{ label: '前に選んだ所からここまで選ぶ', kbd: 'Shift+クリック', run: () => { st.sel = prev; this.tapSelect(h, { shiftKey: true }, null); } }] : []),
-      { label: 'ここから入力', kbd: 'Enter', run: () => this.setMode('input') },
-      { label: 'ここから再生', run: () => { if (this.player.playing) this.player.stop(); this.playFrom = from; this.togglePlay(); } },
-      '-',
-      { label: '切り取り', kbd: 'Ctrl+X', run: () => this.copy(true) },
-      { label: 'コピー', kbd: 'Ctrl+C', run: () => this.copy(false) },
-      ...(this.clip ? [{ label: '貼り付け', kbd: 'Ctrl+V', run: () => this.paste() }] : []),
-      { label: sel.kind === 'range' ? '中身を消す' : isNote ? '休符にする' : '削除', kbd: 'Delete', run: () => this.deleteSel() },
-    ];
-    if (isNote || sel.kind === 'range') items.push('-',
-      { label: '半音上げる', kbd: '↑', run: () => this.shiftPitch('semi', 1) },
-      { label: '半音下げる', kbd: '↓', run: () => this.shiftPitch('semi', -1) },
-      { label: '調の音で1つ上げる', kbd: 'Alt+↑', run: () => this.shiftPitch('step', 1) },
-      { label: '調の音で1つ下げる', kbd: 'Alt+↓', run: () => this.shiftPitch('step', -1) },
-      { label: '1オクターブ上げる', kbd: 'Ctrl+↑', run: () => this.shiftPitch('octave', 1) },
-      { label: '1オクターブ下げる', kbd: 'Ctrl+↓', run: () => this.shiftPitch('octave', -1) });
-    if (isNote) items.push({ label: 'タイ', kbd: 'T', run: () => this.tie() });
-    if (f && !sel.to) items.push({ label: '3連符にする', kbd: 'Ctrl+3', run: () => this.makeTuplet(3) });
     const pt = { x: e.clientX, y: e.clientY };
-    // 記号（Phase 2）
+    const sub = (fn) => () => this.dialogs.menu(pt, fn());
+    const prevItem = prev ? [{ label: '前に選んだ所からここまで選ぶ', kbd: 'Shift+クリック', run: () => { st.sel = prev; this.tapSelect(h, { shiftKey: true }, null); } }] : [];
+    // 小節を選んでいる：小節のメニュー
+    if (sel.kind === 'range') return this.dialogs.menu(pt, [...this.rangeItems(pt, sel).slice(0, 1), ...prevItem, ...this.rangeItems(pt, sel).slice(1)]);
+    const f = sel.kind === 'event' && E.findEvent(this.score, sel.id);
+    if (!f) return;
+    const isNote = !f.ev.rest;
+    const fst = this.score.parts[f.p].staves[f.s];
+    const row = this.rowOf(f.p, f.s);
+    const at = `第${f.m + 1}小節の${this.dialogs.beatName(f.m, f.t)}`;
+    const name = sel.to ? `音符 ${this.eventSpanIds(sel.id, sel.to).length} 個` : isNote ? (f.ev.notes.length > 1 ? '和音 ' : '音符 ') + f.ev.notes.map(n => n.drum ? '打楽器' : `${STEP_JA[n.step]}${n.alter > 0 ? '♯'.repeat(n.alter) : n.alter < 0 ? '♭'.repeat(-n.alter) : ''}${n.octave}`).join('・') : '休符';
+    const voice = fst.measures[f.m]?.voices[f.v]?.filter(Boolean) || [];
+    const items = [
+      { head: `${name}（${at}・${this.staffLabel(f.p, f.s)}）` },
+      ...prevItem,
+      { label: 'ここから入力', kbd: 'Enter', run: () => this.setMode('input') },
+      { label: 'ここから再生', run: () => { if (this.player.playing) this.player.stop(); this.playFrom = f.m; this.togglePlay(); } },
+      '-',
+      { label: '切り取り（この小節）', kbd: 'Ctrl+X', run: () => this.copy(true) },
+      { label: 'コピー（この小節）', kbd: 'Ctrl+C', run: () => this.copy(false) },
+      ...(this.clip ? [{ label: '貼り付け', kbd: 'Ctrl+V', run: () => this.paste() }] : []),
+      { label: isNote ? '休符にする' : '削除', kbd: 'Delete', run: () => this.deleteSel() },
+      '-',
+      { label: '選ぶ範囲を変える', kbd: '▸', run: sub(() => [{ head: '選ぶ範囲' },
+        { label: '次の音符まで広げる', kbd: 'Shift+→', run: () => this.extendSel(1) },
+        { label: '前の音符まで広げる', kbd: 'Shift+←', run: () => this.extendSel(-1) },
+        ...(voice.length > 1 ? [{ label: 'この小節の音符を全部', run: () => this.selectEvent(voice[0].id, voice[voice.length - 1].id) }] : []),
+        { label: 'この小節を選ぶ', run: () => this.selectMeasureAt(f.m, row) },
+        { label: '範囲を広げる（次にタップした所まで）', run: () => this.startExtend() }]) },
+    ];
+    if (isNote) items.push({ label: '音の高さを変える', kbd: '▸', run: sub(() => this.pitchItems()) }, { label: 'タイ', kbd: 'T', run: () => this.tie() });
+    if (!sel.to) items.push({ label: '3連符にする', kbd: 'Ctrl+3', run: () => this.makeTuplet(3) });
     items.push('-');
-    if (isNote || sel.kind === 'range') items.push(
-      { label: 'アーティキュレーション…', kbd: '▸', run: () => this.ribbon.openGallery('artic', pt) },
-      { label: '装飾記号・トリル…', kbd: '▸', run: () => this.ribbon.openGallery('orn', pt) },
-      { label: '強弱・表情記号…', kbd: 'X', run: () => this.dialogs.marksMenu('expr', pt) },
-      { label: sel.to || sel.kind === 'range' ? 'スラー（選んだ範囲）' : 'スラー（次の音符まで）', kbd: 'S', run: () => this.addSpan('slur') },
-      { label: 'クレッシェンド ／ デクレッシェンド…', kbd: '< >', run: () => this.dialogs.marksMenu('lines', pt) },
-      { label: '歌詞を入力', kbd: 'L', run: () => this.startLyrics() });
-    if (f) items.push({ label: 'コードネームを入力', kbd: 'K', run: () => this.startChords() });
-    if (f && !sel.to) items.push({ label: '装飾音符を付ける', kbd: ';', run: () => { this.setMode('input'); if (!this.state.grace) this.toggleGrace(); } });
-    if (f?.ev.grace) items.push({ label: '装飾音符を消す', run: () => this.edit('装飾音符の削除', () => { delete E.findEvent(this.score, f.ev.id).ev.grace; }) });
-    if (f?.ev.art) items.push({ label: 'アーティキュレーションを全部外す', run: () => this.edit('アーティキュレーション', () => K.clearArtics(this.score, this.selIds())) });
-    items.push({ label: '反復記号・カッコ…', run: () => this.dialogs.repeats() });
-    if (f && fst0()?.tabOf == null && fst0()?.clef !== 'percussion') items.push({ label: f.t ? 'この音符から音部記号を変える…' : 'この小節から音部記号を変える…', run: () => this.dialogs.clef() });
-    // Phase 4
-    if (isNote) items.push({ label: '符尾の向きを反転', kbd: 'Shift+X', run: () => this.flipStem() }, { label: '音程を重ねる…', kbd: '▸', run: () => this.dialogs.menu(pt, [{ head: '音程を重ねる' }, ...[3, 4, 5, 6, 8].map(n => ({ label: `上に ${n === 8 ? 'オクターブ' : n + '度'}`, run: () => this.addInterval(n, 1) })), ...[3, 6, 8].map(n => ({ label: `下に ${n === 8 ? 'オクターブ' : n + '度'}`, run: () => this.addInterval(n, -1) }))]) });
-    if (f || sel.kind === 'range') items.push({ label: 'くり返し（すぐ後ろにもう一度）', kbd: 'R', run: () => this.repeatSelection() });
+    if (isNote) items.push(...this.markItems(pt, sel).slice(1, 6), { label: '歌詞を入力', kbd: 'L', run: () => this.startLyrics() });
+    items.push({ label: 'コードネームを入力', kbd: 'K', run: () => this.startChords() });
+    if (!sel.to) items.push({ label: '装飾音符を付ける', kbd: ';', run: () => { this.setMode('input'); if (!this.state.grace) this.toggleGrace(); } });
+    if (f.ev.grace) items.push({ label: '装飾音符を消す', run: () => this.edit('装飾音符の削除', () => { delete E.findEvent(this.score, f.ev.id).ev.grace; }) });
+    if (f.ev.art) items.push({ label: 'アーティキュレーションを全部外す', run: () => this.edit('アーティキュレーション', () => K.clearArtics(this.score, this.selIds())) });
+    // 音部記号：その音符から／小節の頭から（一覧からすぐ変わる）
+    if (fst.tabOf == null) {
+      items.push('-');
+      if (f.t) items.push({ label: 'この音符から音部記号を変える', kbd: '▸', run: sub(() => this.clefItems({ p: f.p, s: f.s, m: f.m, t: f.t })) });
+      items.push({ label: `第${f.m + 1}小節の頭から音部記号を変える`, kbd: '▸', run: sub(() => this.clefItems({ p: f.p, s: f.s, m: f.m, t: 0 })) });
+    }
+    items.push('-');
+    if (isNote) items.push({ label: '符尾の向きを反転', kbd: 'Shift+X', run: () => this.flipStem() }, { label: '音程を重ねる', kbd: '▸', run: () => this.dialogs.menu(pt, [{ head: '音程を重ねる' }, ...[3, 4, 5, 6, 8].map(n => ({ label: `上に ${n === 8 ? 'オクターブ' : n + '度'}`, run: () => this.addInterval(n, 1) })), ...[3, 6, 8].map(n => ({ label: `下に ${n === 8 ? 'オクターブ' : n + '度'}`, run: () => this.addInterval(n, -1) }))]) });
+    items.push({ label: 'くり返し（すぐ後ろにもう一度）', kbd: 'R', run: () => this.repeatSelection() });
+    if (isNote && fst.clef === 'percussion') items.push({ label: 'ドラムの種類', kbd: '▸', run: () => this.tools.drumMenu(pt) });
+    if (isNote && this.score.parts[f.p].staves.some(x => x.tabOf != null)) items.push({ label: '弦の指定・チューニング（TAB）', kbd: '▸', run: () => this.tools.stringMenu(pt, this.score.parts[f.p]) });
+    items.push({ label: '一括編集', kbd: '▸', run: sub(() => [{ head: '一括編集' }, ...this.tools.massItems()]) });
     items.push({ label: '記号パレットを開く', kbd: 'F9', run: () => this.ribbon.togglePanel(true) });
-    // Phase 3：ドラム・TAB・一括編集
-    const fst = f && this.score.parts[f.p].staves[f.s];
-    if (isNote && fst?.clef === 'percussion') items.push({ label: 'ドラムの種類…', kbd: '▸', run: () => this.tools.drumMenu(pt) });
-    if (isNote && this.score.parts[f.p].staves.some(x => x.tabOf != null)) items.push({ label: '弦の指定・チューニング（TAB）…', kbd: '▸', run: () => this.tools.stringMenu(pt, this.score.parts[f.p]) });
-    if (sel.kind === 'range' || f) items.push({ label: '一括編集…', kbd: '▸', run: () => this.dialogs.menu(pt, [{ head: '一括編集' }, ...this.tools.massItems()]) });
-    items.push('-', { label: `第${from + 1}小節の設定（拍子・調・音部記号…）`, kbd: '▸', run: () => this.dialogs.measureMenu(pt) });
+    items.push('-', { label: `この小節（第${f.m + 1}小節）のメニュー`, kbd: '▸', run: () => { this.selectMeasureAt(f.m, row); this.dialogs.menu(pt, this.rangeItems(pt, this.state.sel)); } });
     this.dialogs.menu(pt, items);
   }
 
@@ -1959,21 +2104,35 @@ export class App {
     this.toast(type === 'normal' ? '普通の小節線にしました' : (K.BARLINES[type]?.ja || { repeatStart: '反復の始まり', repeatEnd: '反復の終わり', repeatBoth: '反復（|: 〜 :|）' }[type] || '小節線') + `（第${m + 1}小節）`);
   }
   // 音部記号・調号・拍子を、選んでいる小節（入力モードならカーソルの小節）から変える
-  insertClef(clef) {
-    const loc = this.state.mode === 'input' ? this.state.caret : this.selLoc();
-    if (!loc) return this.toast('音部記号を変える譜表の小節（か音符）を選んでください');
+  // 音部記号を変える場所。何を選んでいても、その場所から：
+  //  音部記号そのもの → その記号を変える / 音符・その音符の記号・歌詞・強弱やスラー → その音符（位置）の前から
+  //  小節・調号・拍子・テンポなど小節に付くもの → 小節の頭から（入力モードはカーソルの位置）
+  clefTarget() {
+    const st = this.state, s = st.sel;
+    if (st.mode === 'input') return st.caret ? { p: st.caret.p, s: st.caret.s, m: st.caret.m, t: st.caret.t || 0 } : null;
+    if (!s) return null;
+    if (s.kind === 'mark' && s.ref.type === 'attr' && s.ref.what === 'clef') { const r = s.ref; return { p: r.p, s: r.s, m: r.m, t: r.t || 0, mark: true }; }
+    const loc = this.selLoc();
+    if (!loc) return null;
+    const onTime = s.kind === 'event' || (s.kind === 'mark' && ['art', 'lyr', 'dir', 'span'].includes(s.ref.type));
+    return { p: loc.p, s: loc.s, m: loc.m, t: onTime ? loc.t || 0 : 0 };
+  }
+  // tg を渡すとその場所（メニュー・画面から）。moveFrom：小節の途中の記号を別の位置へ動かすとき、元の位置
+  insertClef(clef, tg = this.clefTarget(), moveFrom = null) {
+    if (!tg) return this.toast('音部記号を変える所（音符・小節・記号）を選んでください');
     const s = this.state.sel;
-    // 音符を選んでいる（入力モードならカーソル）：その音符の前から。小節を選んでいる：小節の頭から
-    const t = this.state.mode === 'input' || s?.kind === 'event' ? loc.t || 0 : 0;
-    const rows = s?.kind === 'range' ? this.L.rows.slice(s.r1, s.r2 + 1).filter(r => r.kind !== 'tab') : [{ p: loc.p, s: loc.s }];
-    if (s?.kind === 'mark' && s.ref.type === 'attr' && s.ref.what === 'clef') {
-      const r = s.ref;
-      this.edit('音部記号', () => E.setClef(this.score, r.p, r.s, r.m, clef, r.t || 0));
-      return this.toast(`${CLEFS[clef]?.ja || '音部記号'}に変えました`);
-    }
-    this.edit('音部記号', () => { for (const r of rows) E.setClef(this.score, r.p, r.s, loc.m, clef, t); });
+    // 小節を何段か選んでいる：選んだ譜表全部（TAB は除く）。それ以外：その譜表
+    const rows = (s?.kind === 'range' && this.state.mode !== 'input' && !tg.mark ? this.L.rows.slice(s.r1, s.r2 + 1) : [{ p: tg.p, s: tg.s }])
+      .filter(r => { const x = this.score.parts[r.p]?.staves[r.s]; return x && x.tabOf == null; });
+    if (!rows.length) return this.toast('TAB 譜には音部記号を置けません');
+    this.edit('音部記号', () => {
+      for (const r of rows) {
+        if (moveFrom) E.removeClef(this.score, r.p, r.s, tg.m, moveFrom);
+        E.setClef(this.score, r.p, r.s, tg.m, clef, tg.t || 0);
+      }
+    });
     this.setLastPitchForStaff();
-    this.toast(`${CLEFS[clef]?.ja || '音部記号'}（第${loc.m + 1}小節${t ? 'の' + this.dialogs.beatName(loc.m, t) : ''}から）`);
+    this.toast(`${CLEFS[clef]?.ja || '音部記号'}（第${tg.m + 1}小節${tg.t ? 'の' + this.dialogs.beatName(tg.m, tg.t) : ''}から）`);
   }
   insertKey(fifths) {
     const m = this.targetMeasure();

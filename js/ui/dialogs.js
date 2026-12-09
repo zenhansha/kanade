@@ -279,13 +279,12 @@ export class Dialogs {
   // at = { p, s, m, t } を渡すと、その位置の音部記号（選んだ記号の「変更…」）
   clef(at = null) {
     const a = this.app;
-    const st = a.state;
-    const loc = at || (st.mode === 'input' ? st.caret : a.selLoc());
-    if (!loc) return a.toast('音部記号を変える譜表の小節（か音符）を選んでください');
+    const loc = at ? { ...at, mark: true } : a.clefTarget();
+    if (!loc) return a.toast('音部記号を変える所（音符・小節・記号）を選んでください');
     const staff = a.score.parts[loc.p]?.staves[loc.s];
     if (!staff || staff.tabOf != null) return a.toast('TAB 譜には音部記号を置けません');
     const m = loc.m;
-    const t = at ? at.t || 0 : st.mode === 'input' || st.sel?.kind === 'event' ? loc.t || 0 : 0;
+    const t = loc.t || 0;
     const where = (tt) => tt ? `第${m + 1}小節の${this.beatName(m, tt)}` : `第${m + 1}小節の頭`;
     const cur = clefAtTick(staff, m, t);
     this.open({
@@ -299,11 +298,9 @@ export class Dialogs {
         bd.querySelector('#clCh').onclick = (e) => {
           const c = e.target.closest('.chip'); if (!c) return;
           const tt = hd?.checked ? 0 : t;
-          if (at && at.t && tt !== at.t) a.edit('音部記号', () => { E.removeClef(a.score, loc.p, loc.s, m, at.t); E.setClef(a.score, loc.p, loc.s, m, c.dataset.c, tt); });
-          else a.edit('音部記号', () => E.setClef(a.score, loc.p, loc.s, m, c.dataset.c, tt));
           this.close();
-          a.setLastPitchForStaff?.();
-          a.toast(`${CLEFS[c.dataset.c].ja}（${where(tt)}から）`);
+          // 選んだ小節の途中の記号を「小節の頭から」にした：元の位置の記号は消して頭へ動かす
+          a.insertClef(c.dataset.c, { ...loc, t: tt }, loc.mark && t && tt !== t ? t : null);
         };
       },
       buttons: [{ label: 'キャンセル' }],
@@ -634,7 +631,8 @@ export class Dialogs {
         <h3>iPad の指の操作</h3>
         <p>・<b>入力モード</b>：1本指で入力（押した音がすぐ鳴る。すべらせると高さを変えられ、五線の外で離すと取り消し）、<b>2本指で移動</b>、<b>ピンチで拡大</b>、<b>2本指タップで元に戻す</b>。<br>
         ・<b>選択モード</b>：タップで選ぶ、<b>長押し</b>で右クリックと同じメニュー、選んだ音符を<b>上下になぞる</b>と高さが変わります。<br>
-        ・<b>音部記号を途中で変える</b>：音符を長押し（右クリック）→「この音符から音部記号を変える…」で、その音符の前に小さい音部記号を置けます（ト音・ヘ音・ハ音・8va など）。音符を選んでから「記号」タブの音部記号を押しても同じ。小節を選んでいれば小節の頭から変わります。<br>
+        ・<b>音部記号を途中で変える</b>：音符を長押し（右クリック）→「この音符から音部記号を変える…」で、その音符の前に小さい音部記号を置けます（ト音・ヘ音・ハ音・8va など）。音符を選んでから「記号」タブの音部記号を押しても同じ。小節を選んでいれば小節の頭から変わります。音部記号そのもの・調号・拍子・強弱・歌詞など何を選んでいても、音部記号のボタンはその場所に効きます（音部記号を選んでいればその記号を変える）。<br>
+        ・<b>長押しメニュー</b>：選んだものごとに出ます。小節なら「この小節をコピー／複製／前後に1小節入れる／削除／音部記号・調号・拍子を一覧から変える／選ぶ範囲を広げる」など。音符や記号のメニューの一番下の「この小節のメニュー ▸」からも開けます。<br>
         ・<b>記号を選ぶ</b>：音部記号・調号・拍子記号・スタッカートなどの記号も、タップ（クリック）で選べます。ダブルタップで変更、長押し（右クリック）で「変更・削除・第1小節からこれにする」。<br>
         ・<b>範囲の選択</b>：小節を2つ続けてタップ、または「ホーム」タブの<b>範囲</b>を押してから終わりの音符・小節をタップ（Shift+クリックと同じ）。長押しメニューの「前に選んだ所からここまで選ぶ」でもできます。「<b>すべて選択</b>」も「ホーム」タブにあります。<br>
         ・<b>歌詞・コードネーム</b>：入力欄の下の<b>前・次・つなぐ（ハイフン）・のばす・完了</b>と、横の<b>1番・2番</b>で、キーボードなしで全部入れられます。<br>
