@@ -14,6 +14,9 @@ import { Dialogs } from './ui/dialogs.js';
 import { bindKeys } from './ui/keys.js';
 import { prefs } from './prefs.js';
 import { Settings } from './ui/settings.js';
+import { Lasso } from './ui/lasso.js';
+import * as B from './core/block.js';
+import { absToLoc } from './core/stream.js';
 import { Synth } from './audio/synth.js';
 import { Player } from './audio/player.js';
 import { MidiInput } from './midi.js';
@@ -64,6 +67,7 @@ export class App {
   async init() {
     this.applyTheme();
     this.view = new ScoreView(this, document.getElementById('scroller'), document.getElementById('pages'));
+    this.lasso = new Lasso(this);
     document.getElementById('pages').dataset.arrange = this.viewOpts.arrange;
     this.home = new Home(this);
     this.piano = new Piano(this, document.getElementById('piano'));
@@ -256,6 +260,7 @@ export class App {
       this.view.showRange(st.sel);
       ids.push(...E.rangeEventIds(this.score, this.rangeStaves(st.sel)));
     } else this.view.showRange(null);
+    ids.push(...(this.lasso?.refresh() || []));
     this.view.highlight(ids);
   }
 
@@ -300,6 +305,9 @@ export class App {
         const desc = f.ev.rest ? '休符' : f.ev.notes.map(n => `${pitchName(n)}（${STEP_JA[n.step]}）`).join(' + ');
         parts.push(`選択：${part?.name || ''} 第${f.m + 1}小節 · ${desc} · ${TYPE_JA[f.ev.type]}${f.ev.dots ? '（付点）' : ''}`);
       }
+    } else if (st.sel?.kind === 'lasso') {
+      const n = this.lasso.ids().filter(id => !E.findEvent(this.score, id)?.ev.rest).length;
+      parts.push(this.lasso.placing ? '置きたい所をタップしてください（Esc でやめる）' : `選択：投げ縄（音符 ${n} 個）· 「移動」「複製」を押したままドラッグすると、離した所へ`);
     } else if (st.sel?.kind === 'mark') {
       const isSpan = st.sel.ref.type === 'span', fine = matchMedia('(pointer: fine)').matches, ty = st.sel.ref.type;
       // マウス・キーボードと指で、言い方を変える（どちらでも全部できる）
@@ -343,6 +351,12 @@ export class App {
     if (!s) return null;
     if (s.kind === 'event') { const f = E.findEvent(this.score, s.id); return f ? { p: f.p, s: f.s, m: f.m, v: f.v, t: f.t } : null; }
     if (s.kind === 'range') { const row = this.L.rows[s.r1]; return { p: row.p, s: row.s, m: s.m1, v: 0, t: 0 }; }
+    if (s.kind === 'lasso') {
+      // 投げ縄：いちばん上の段の、いちばん早い所
+      const st0 = [...s.block.streams].sort((x, y) => this.rowOf(x.p, x.s) - this.rowOf(y.p, y.s) || x.a - y.a)[0];
+      const loc = absToLoc(this.L.attrs, B.blockStart(s.block));
+      return { p: st0.p, s: st0.s, m: Math.min(loc.m, this.score.measures.length - 1), v: st0.v, t: loc.t };
+    }
     if (s.kind === 'mark') {
       const r = s.ref;
       if (r.type === 'lyr' || r.type === 'art') { const f = E.findEvent(this.score, r.id); return f ? { p: f.p, s: f.s, m: f.m, v: f.v, t: f.t } : null; }
@@ -621,6 +635,20 @@ export class App {
 
   shiftPitch(kind, amount) {
     const st = this.state;
+    if (st.mode === 'select' && st.sel?.kind === 'lasso') {
+      // 投げ縄：囲んだ音符を全部
+      const ids = this.lasso.ids().filter(id => { const f = E.findEvent(this.score, id); return f && !f.ev.rest && this.score.parts[f.p].staves[f.s].clef !== 'percussion'; });
+      if (!ids.length) return;
+      this.edit('音高の変更', () => {
+        for (const id of ids) {
+          if (kind === 'semi') E.shiftSemis(this.score, id, amount, this.fifthsAt(id), null);
+          else E.shiftDiatonic(this.score, id, kind === 'octave' ? 7 * amount : amount, null);
+        }
+      });
+      const f = E.findEvent(this.score, ids[0]);
+      if (f) this.audition(f.ev.notes, 0.3);
+      return;
+    }
     if (st.mode === 'select' && st.sel?.kind === 'range') {
       const semis = kind === 'octave' ? 12 * amount : amount;
       const rg = this.rangeStaves(st.sel);
@@ -660,6 +688,7 @@ export class App {
       return;
     }
     if (st.sel?.kind === 'mark' && st.mode === 'select') return this.deleteMark();
+    if (st.sel?.kind === 'lasso' && st.mode === 'select') return this.lasso.clear();
     if (st.mode === 'input') {
       // 入力モードの Backspace：1つ前の音符を消してカーソルを戻す
       const prev = E.caretPrev(this.score, st.caret);
@@ -713,6 +742,7 @@ export class App {
     if (!s) return [];
     if (s.kind === 'event') return s.to ? this.eventSpanIds(s.id, s.to) : [s.id];
     if (s.kind === 'range') return E.rangeEventIds(this.score, this.rangeStaves(s));
+    if (s.kind === 'lasso') return this.lasso.ids();
     return [];
   }
   // 同じ声部の a から b までの音符（順番が逆でもよい）
@@ -1219,12 +1249,15 @@ export class App {
     if (this.live?.active) return this.live.stop();
     if (this.tools.rec.active) return this.tools.stopRec();
     if (st.mode === 'input') this.setMode('select');
+    else if (this.lasso.placing) this.lasso.cancelPlace();
+    else if (!st.sel && this.lasso.on) this.lasso.toggle(false);
     else { st.sel = null; st.extend = false; this.refreshOverlays(); this.updateUI(); }
   }
 
   // ───────── コピー＆ペースト ─────────
   copy(cut = false) {
     const st = this.state;
+    if (st.sel?.kind === 'lasso') return this.lasso.copy(cut);
     let rg;
     if (st.sel?.kind === 'range') rg = this.rangeStaves(st.sel);
     else if (st.sel?.kind === 'event') { const f = E.findEvent(this.score, st.sel.id); rg = { m1: f.m, m2: f.m, staves: [[f.p, f.s]] }; }
@@ -1238,6 +1271,8 @@ export class App {
     if (!this.clip) return this.toast('クリップボードが空です');
     const loc = st.mode === 'input' ? st.caret : this.selLoc();
     if (!loc) return this.toast('貼り付け先の小節を選んでください');
+    // 投げ縄でコピーした音符：選んだ音符（小節なら小節の頭）から
+    if (this.clip.kind === 'notes') return this.lasso.paste(loc);
     const rows = this.L.rows;
     const r0 = rows.findIndex(x => x.p === loc.p && x.s === loc.s);
     const staves = this.clip.rows.map((_, k) => rows[r0 + k]).filter(Boolean).map(x => [x.p, x.s]);
@@ -1572,15 +1607,15 @@ export class App {
     let firstT = 0, together = false; // 2本がほぼ同時に触れたか（2本指タップは、交互にたたいたときには働かせない）
     const isText = (el) => el && el.closest && el.closest('input, textarea, [contenteditable]');
     // 入力モード、または選んだ音符を指で上下になぞるときは、画面をスクロールさせない（pointerdown が先に来るので、そこで決めておく）
-    sc.addEventListener('touchstart', (e) => { if ((this.state.mode === 'input' || this.touchHold) && !isText(e.target)) e.preventDefault(); }, { passive: false });
+    sc.addEventListener('touchstart', (e) => { if ((this.state.mode === 'input' || this.touchHold || this.lasso.on) && !isText(e.target) && !e.target.closest?.('.lbar')) e.preventDefault(); }, { passive: false });
     sc.addEventListener('pointerdown', (e) => {
-      if (e.pointerType !== 'touch' || this.state.mode !== 'input') return;
+      if (e.pointerType !== 'touch' || !(this.state.mode === 'input' || this.lasso.on) || e.target.closest?.('.lbar')) return;
       // 最初の指なら、取り残された指の記録を消す（楽譜を描き直すと、指を離した知らせが届かないことがある）
       if (e.isPrimary) { touches.clear(); twoFinger = false; this.view.pan = null; firstT = e.timeStamp; }
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.size === 2) {
         together = e.timeStamp - firstT < 150;
-        if (drag) { clearTimeout(drag.soundT); clearTimeout(this.lpT); drag = null; }
+        if (drag) { clearTimeout(drag.soundT); clearTimeout(this.lpT); if (drag.lasso) this.lasso.finish(true); drag = null; }
         this.view.hideOverlay('ghost');
         twoFinger = true;
         this.view.panStart([...touches.values()]);
@@ -1598,7 +1633,7 @@ export class App {
     const lift = (e) => {
       if (!touches.delete(e.pointerId) || !twoFinger) return;
       e.stopPropagation();
-      if (touches.size < 2 && this.view.pan) { const r = this.view.panEnd(); if (r?.tap && together) this.undo(); }
+      if (touches.size < 2 && this.view.pan) { const r = this.view.panEnd(); if (r?.tap && together && this.state.mode === 'input') this.undo(); }
       if (!touches.size) twoFinger = false;
     };
     window.addEventListener('pointerup', lift, true);
@@ -1608,7 +1643,7 @@ export class App {
     //   ・2本がほぼ同時（0.2秒以内）に触れて、どちらも動かさずに 0.5 秒以内に離したときだけ。動かしたらいつものスクロール・拡大
     let two = null;
     sc.addEventListener('pointerdown', (e) => {
-      if (e.pointerType !== 'touch' || this.state.mode !== 'select' || isText(e.target)) return;
+      if (e.pointerType !== 'touch' || this.state.mode !== 'select' || this.lasso.on || isText(e.target) || e.target.closest?.('.lbar')) return;
       if (e.isPrimary || !two) two = { pts: new Map(), t0: e.timeStamp, off: false };
       two.pts.set(e.pointerId, { x0: e.clientX, y0: e.clientY, up: false });
       if (two.pts.size === 2) {
@@ -1656,7 +1691,13 @@ export class App {
       this.touchHold = false;
       const st = this.state;
       this.view.ghostLift = e.pointerType === 'touch'; // 指で隠れないように、音名を高い位置に出す
-      if (st.mode === 'input' && h) {
+      // 投げ縄：置く所を待っている → 離した所へ / 投げ縄の道具 → なぞって囲む（動かさなければふつうのタップ）
+      if (st.mode === 'select' && this.lasso.placing) { drag.place = true; return; }
+      if (st.mode === 'select' && this.lasso.on && e.button === 0) {
+        drag.lasso = true;
+        this.lasso.begin(e);
+        try { pagesEl.setPointerCapture(e.pointerId); } catch (err) { /* 未対応 */ }
+      } else if (st.mode === 'input' && h) {
         this.updateGhost(h);
         // 押した瞬間に鳴らす（音符が入るのは離したとき）。指は2本指の操作かもしれないので、ほんの少しだけ待つ
         const d1 = drag;
@@ -1700,6 +1741,7 @@ export class App {
       if (!drag || drag.id !== e.pointerId) {
         // マウスを乗せただけのとき：入力モードはゴースト音符、選択モードは音符をうっすら色付け
         if (e.pointerType !== 'mouse') return;
+        if (this.lasso.placing) return this.lasso.hoverPlace(e.clientX, e.clientY);
         const pt = this.view.locate(e.clientX, e.clientY);
         const h = this.view.hit(pt);
         if (st.mode === 'input') { this.view.hover(null); pagesEl.style.cursor = ''; this.updateGhost(h); }
@@ -1707,6 +1749,8 @@ export class App {
         return;
       }
       if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 8) { drag.moved = true; clearTimeout(this.lpT); }
+      if (drag.lasso) return this.lasso.extend(e);
+      if (drag.place) return;
       const h = this.view.hit(this.view.locate(e.clientX, e.clientY));
       // 入力モード：指は少し動いても押した高さのまま（ぶれ防止）。はっきり動かしたら高さが変わり、その音を聞かせる
       if (st.mode === 'input' && (drag.type !== 'touch' || drag.moved)) {
@@ -1746,6 +1790,8 @@ export class App {
       const d = drag; drag = null;
       this.touchHold = false;
       clearTimeout(this.lpT);
+      if (d.place) { if (!cancel) this.lasso.placeAt(e.clientX, e.clientY); return; }
+      if (d.lasso) { if (this.lasso.finish(cancel || d.longPressed)) return; }
       if (d.longPressed) return;
       const st = this.state;
       if (d.pitchDrag) { if (d.pitchDrag.applied) this.scheduleSave(); return; }
@@ -1959,7 +2005,8 @@ export class App {
       ...(rl > 0 && (sel.r1 > 0 || sel.r2 < rl) ? [{ label: '全部のパート（縦に全部）', run: set(sel.m1, sel.m2, 0, rl) }] : []),
       ...(sel.r1 !== sel.r2 ? [{ label: `${this.staffLabel(this.L.rows[sel.r1].p, this.L.rows[sel.r1].s)}だけにする`, run: set(sel.m1, sel.m2, sel.r1, sel.r1) }] : []),
       { label: 'すべて選択', kbd: 'Ctrl+A', run: () => this.selectAll() },
-      { label: '範囲を広げる（次にタップした所まで）', run: () => this.startExtend() }];
+      { label: '範囲を広げる（次にタップした所まで）', run: () => this.startExtend() },
+      { label: this.lasso.on ? '投げ縄をやめる' : '投げ縄で囲んで選ぶ', kbd: 'Shift+L', run: () => this.lasso.toggle() }];
   }
   // 小節を選んでいるときのメニュー
   rangeItems(pt, sel) {
@@ -2046,7 +2093,8 @@ export class App {
         { label: '前の音符まで広げる', kbd: 'Shift+←', run: () => this.extendSel(-1) },
         ...(voice.length > 1 ? [{ label: 'この小節の音符を全部', run: () => this.selectEvent(voice[0].id, voice[voice.length - 1].id) }] : []),
         { label: 'この小節を選ぶ', run: () => this.selectMeasureAt(f.m, row) },
-        { label: '範囲を広げる（次にタップした所まで）', run: () => this.startExtend() }]) },
+        { label: '範囲を広げる（次にタップした所まで）', run: () => this.startExtend() },
+        { label: this.lasso.on ? '投げ縄をやめる' : '投げ縄で囲んで選ぶ', kbd: 'Shift+L', run: () => this.lasso.toggle() }]) },
     ];
     if (isNote) items.push({ label: '音の高さを変える', kbd: '▸', run: sub(() => this.pitchItems()) }, { label: 'タイ', kbd: 'T', run: () => this.tie() });
     if (!sel.to) items.push({ label: '3連符にする', kbd: 'Ctrl+3', run: () => this.makeTuplet(3) });

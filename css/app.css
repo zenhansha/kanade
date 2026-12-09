@@ -627,3 +627,27 @@ body.no-hints #hint { visibility: hidden; }
 .qat .gsvg text { fill: currentColor; }
 /* 上のバーにクイックアクセスと歯車が増えたので、iPad の横向き（1024px くらい）でも全部入るように詰める */
 @media (max-width: 1180px) { .tbar { gap: 1px; } .tbar .tb.icon { width: 36px; min-width: 36px; } #btnTempo { padding: 0 6px; } .rt { padding: 0 5px; font-size: 14px; } .tb.search { padding: 0 8px; margin-right: 0; } .qat { margin-left: 2px; } .qat .qb { min-width: 32px; padding: 0 4px; } }
+
+/* ───────── 投げ縄（v16） ───────── */
+body.lasso-on #scroller { touch-action: none; }
+body.lasso-on #pages { cursor: crosshair; }
+.lasso-line { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 60; overflow: visible; }
+.lasso-line path { fill: rgba(47, 91, 211, .08); stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; stroke-linejoin: round; }
+.lassosel { border: 2px dashed var(--accent); border-radius: 6px; background: rgba(47, 91, 211, .07); }
+.lbar { position: absolute; z-index: 30; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 12px; background: var(--chrome); border: 1px solid var(--line); box-shadow: 0 4px 18px rgba(0,0,0,.18); white-space: nowrap; touch-action: none; user-select: none; -webkit-user-select: none; }
+.lbar[hidden] { display: none; }
+.lbar button { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 52px; height: 48px; padding: 0 6px; border: 0; border-radius: 9px; background: transparent; color: var(--text); font-size: 11.5px; cursor: pointer; }
+.lbar button:hover { background: var(--accent-soft); }
+.lbar button .lsvg { width: 22px; height: 22px; }
+.lbar .lb-drag { background: var(--accent-soft); color: var(--accent); font-weight: 650; cursor: grab; touch-action: none; }
+.lbar .lb-drag.active { background: var(--accent); color: var(--accent-ink); cursor: grabbing; }
+.lbar .lb-x { min-width: 36px; }
+.lbar .lb-msg { padding: 0 10px; font-weight: 650; color: var(--accent); font-size: 13.5px; }
+.lprev { position: fixed; inset: 0; pointer-events: none; z-index: 70; }
+.lprev[hidden] { display: none; }
+.lp-area { position: absolute; background: rgba(47, 91, 211, .14); border: 1.5px dashed var(--accent); border-radius: 4px; }
+.lp-n { position: absolute; font-family: Bravura; line-height: 0; color: var(--accent); opacity: .85; white-space: nowrap; }
+.lp-n span { position: absolute; left: 0; top: 0; }
+.lp-n i { position: absolute; height: 1.5px; background: var(--accent); margin-top: -0.75px; }
+.lp-tip { position: absolute; padding: 6px 10px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 650; white-space: nowrap; box-shadow: 0 2px 10px rgba(0,0,0,.2); }
+.lp-tip.no { background: #8a8f99; }

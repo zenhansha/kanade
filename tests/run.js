@@ -20,6 +20,7 @@ import * as LI from '../js/audio/listen.js';
 import { buildGroups, Follower, tempoRate } from '../js/audio/follow.js';
 import * as AC from '../js/core/accomp.js';
 import fs from 'node:fs';
+import * as B from '../js/core/block.js';
 import { Prefs, PREF_DEFS, cleanPref, comboFromEvent, canonCombo, showCombo } from '../js/prefs.js';
 import { KEY_CMDS, buildKeyMap, keysOf } from '../js/ui/keys.js';
 
@@ -1196,6 +1197,51 @@ test('ショートカット：押したキーの書き方・初期のキーが�
   eq(m1.get('S'), undefined, '元の S はもう効かない');
   eq(m1.get('P'), 'play');
   eq(keysOf('slur', { slur: [] }), [], 'キーを全部外せる');
+});
+
+test('投げ縄のかたまり：選んだ音符を読み出して、別の所へ動かす・複製する・消す（上下の段も）', () => {
+  const sc = createScore({ insts: ['piano'], measures: 4 });
+  const items = [];
+  for (let i = 0; i < 8; i++) items.push({ start: i * TPQ, end: (i + 1) * TPQ, pitches: [{ step: ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'][i], alter: 0, octave: 4 }] });
+  S.writeStream(sc, 0, 0, 0, items);
+  S.writeStream(sc, 0, 1, 0, [{ start: TPQ, end: 3 * TPQ, pitches: [{ step: 'C', alter: 0, octave: 3 }] }]);
+  const up = sc.parts[0].staves[0].measures[0].voices[0], low = sc.parts[0].staves[1].measures[0].voices[0];
+  // 上の段の 2〜3 拍目（D・E）と、下の段の 2分音符
+  const block = B.blockFromIds(sc, [up[1].id, up[2].id, low[1].id]);
+  eq(block.streams.map(s => [s.s, s.a / TPQ, s.b / TPQ]), [[0, 1, 3], [1, 1, 3]]);
+  eq(B.blockIds(sc, block).length, 3);
+  const clip = B.readBlock(sc, block);
+  eq(clip.len / TPQ, 2);
+  eq(clip.streams[0].items.map(it => pitchName(it.pitches[0]) + '@' + it.start / TPQ), ['D4@0', 'E4@1']);
+  // 複製：第3小節の頭へ
+  const dup = JSON.parse(JSON.stringify(sc));
+  const nb = B.writeClip(dup, clip, 8 * TPQ);
+  eq(desc(dup.parts[0].staves[0].measures[2].voices[0]), 'D4:quarter E4:quarter r:half');
+  eq(desc(dup.parts[0].staves[1].measures[2].voices[0]), 'C3:half r:half');
+  eq(desc(dup.parts[0].staves[0].measures[0].voices[0]), 'C4:quarter D4:quarter E4:quarter F4:quarter', '元はそのまま');
+  eq(nb.streams.map(s => s.a / TPQ), [8, 8]);
+  // 動かす：1拍だけ右へ（元と重なっていても）
+  const mv = JSON.parse(JSON.stringify(sc));
+  B.moveBlock(mv, block, 2 * TPQ);
+  eq(desc(mv.parts[0].staves[0].measures[0].voices[0]), 'C4:quarter r:quarter D4:quarter E4:quarter', '元は休符、新しい所に入る（あったFは上書き）');
+  eq(desc(mv.parts[0].staves[1].measures[0].voices[0]), 'r:half C3:half');
+  // 小節線をまたいで動かす：タイでつながる
+  const mv2 = JSON.parse(JSON.stringify(sc));
+  B.moveBlock(mv2, { streams: [block.streams[1]] }, 3 * TPQ);
+  eq(desc(mv2.parts[0].staves[1].measures[0].voices[0]), 'r:half r:quarter C3:quarter~');
+  eq(desc(mv2.parts[0].staves[1].measures[1].voices[0]), 'C3:quarter r:quarter r:half');
+  // 別の譜表へ（上の段の音を下の段へ）
+  const mv3 = JSON.parse(JSON.stringify(sc));
+  B.writeClip(mv3, B.readBlock(mv3, { streams: [block.streams[0]] }), 12 * TPQ, () => ({ p: 0, s: 1 }));
+  eq(desc(mv3.parts[0].staves[1].measures[3].voices[0]), 'D4:quarter E4:quarter r:half');
+  // 消す
+  const cl = JSON.parse(JSON.stringify(sc));
+  B.clearBlock(cl, block);
+  eq(desc(cl.parts[0].staves[0].measures[0].voices[0]), 'C4:quarter r:quarter r:quarter F4:quarter');
+  // 最後の小節を越えたら小節を足す
+  const ex = JSON.parse(JSON.stringify(sc));
+  B.writeClip(ex, clip, 15 * TPQ);
+  eq(ex.measures.length, 5);
 });
 
 for (const [name, fn] of tests) {
