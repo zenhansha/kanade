@@ -4,11 +4,11 @@
 // GitHub Pages は「10分間は前のファイルを使ってよい」と返すので、アプリ本体はブラウザのキャッシュを通さず、
 // 毎回サーバーに確かめる（変わっていなければ 304 で軽い）。これで公開した版がすぐ iPad にも届く。
 // APP の数は js/version.js の VERSION と同じにする（テストで確かめている）。
-const APP = 'kanade-app-v12';
+const APP = 'kanade-app-v13';
 const SOUNDS = 'kanade-sounds-v1';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/Bravura.woff2', 'icons/icon.svg', 'icons/icon-192.png',
-  'js/main.js', 'js/version.js', 'js/update.js', 'js/app.js', 'js/smufl.js', 'js/midi.js',
+  'js/main.js', 'js/version.js', 'js/update.js', 'js/prefs.js', 'js/ui/settings.js', 'js/app.js', 'js/smufl.js', 'js/midi.js',
   'js/core/music.js', 'js/core/score.js', 'js/core/edit.js', 'js/core/marks.js', 'js/core/history.js',
   'js/core/stream.js', 'js/core/perc.js', 'js/core/massedit.js', 'js/ui/tools.js', 'js/audio/recorder.js', 'js/io/midifile.js', 'js/core/rebar.js',
   'js/engrave/layout.js', 'js/ui/view.js', 'js/ui/ribbon.js', 'js/ui/home.js', 'js/ui/symbols.js', 'js/ui/piano.js', 'js/ui/dialogs.js', 'js/ui/keys.js',

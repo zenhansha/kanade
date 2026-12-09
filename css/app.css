@@ -556,3 +556,72 @@ svg.page.thumb .sel, svg.page.thumb .sel * { fill: inherit !important; }
 /* iPad 縦（1024px）でも上のバーが1行に収まるように */
 @media (max-width: 1180px) { .savest, .tb.search span, #btnMidi span:not(.dot) { display: none; } .rt { padding: 0 9px; } #btnRewind { display: none; } }
 @media (max-width: 860px) { .brand { max-width: 22vw; } .rt { padding: 0 7px; font-size: 13.5px; } }
+
+/* ───────── 環境設定（v13） ───────── */
+body[data-paper="cream"] { --paper: #fbf6e6; }
+body[data-paper="gray"] { --paper: #eeeeec; }
+body.no-statusbar #statusbar { display: none; }
+body.no-hints #hint { visibility: hidden; }
+.pf-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 18px; position: sticky; top: -1px; background: var(--bg, var(--chrome)); padding: 8px 0; z-index: 2; }
+.pf-body { max-width: 760px; display: flex; flex-direction: column; gap: 4px; padding-bottom: 40px; }
+.pf-row { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.pf-row.pf-col { flex-wrap: wrap; }
+.pf-row.pf-col > .chips, .pf-row.pf-col > .pf-range { flex-basis: 100%; }
+.pf-t { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 15px; min-width: 200px; }
+.pf-t small { color: var(--muted); font-size: 12.5px; }
+.pf-bool { cursor: pointer; }
+.pf-sw { appearance: none; -webkit-appearance: none; width: 50px; height: 30px; border-radius: 15px; background: var(--line); position: relative; flex: none; cursor: pointer; transition: background .15s; margin: 0; }
+.pf-sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .15s; }
+.pf-sw:checked { background: var(--accent); }
+.pf-sw:checked::after { left: 23px; }
+.pf-range { display: flex; align-items: center; gap: 8px; }
+.pf-range input[type=range] { flex: 1; min-width: 120px; height: 32px; }
+.pf-range b { min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; }
+.pf-step { width: 36px; height: 36px; font-size: 18px; }
+.pf-reset { flex: none; }
+.pf-h { font-size: 15px; margin: 22px 0 6px; color: var(--muted); }
+.pf-search { margin: 6px 0; }
+.pf-search input { width: min(420px, 60vw); }
+.hbtn.danger { color: #c0392b; border-color: #e3b1aa; }
+/* クイックアクセス（設定画面） */
+.pf-qat { display: flex; flex-direction: column; gap: 4px; }
+.pf-qi, .pf-qc { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--chrome-2); min-height: 44px; }
+.pf-qi .ri, .pf-qc .ri { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.pf-qi .ri svg, .pf-qc .ri svg { max-width: 26px; max-height: 26px; }
+.pf-qn { flex: 1; display: flex; flex-direction: column; text-align: left; }
+.pf-qn small { color: var(--muted); font-size: 12px; }
+.pf-qlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
+.pf-qc { cursor: pointer; color: var(--text); font: inherit; }
+.pf-qc.on { border-color: var(--accent); background: var(--accent-soft); }
+.pf-qc b { color: var(--accent); font-size: 18px; }
+/* ショートカット（設定画面） */
+.pf-krow-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pf-krow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.pf-krow.rec { background: var(--accent-soft); border-radius: 8px; }
+.pf-kn { flex: 1 1 220px; font-size: 14.5px; }
+.pf-kk { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 200px; align-items: center; }
+.pf-ka { display: flex; gap: 6px; align-items: center; }
+.kchip { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--chrome-2); overflow: hidden; }
+.kchip kbd { font: 600 13px/1 ui-monospace, Menlo, Consolas, monospace; padding: 6px 8px; }
+.kchip button { border: 0; border-left: 1px solid var(--line); background: transparent; cursor: pointer; padding: 0 9px; height: 30px; color: var(--muted); }
+.kchip button:hover { color: #c0392b; }
+.pf-wait { color: var(--accent); font-weight: 650; }
+/* クイックアクセスツールバー（上のバー） */
+.qat { display: flex; align-items: center; gap: 1px; margin-left: 6px; flex: none; }
+.qat .qb { display: inline-flex; align-items: center; gap: 4px; height: 34px; min-width: 34px; padding: 0 6px; }
+.qat .qb .ri { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; }
+.qat .qb .ri svg { max-width: 22px; max-height: 22px; }
+.qat .qb .ri .rbg { font-size: 22px; }
+.qat .qb .ql { display: none; font-size: 12.5px; white-space: nowrap; }
+.qat.labels .qb .ql { display: inline; }
+.qat .qmore { width: 22px; min-width: 22px; opacity: .65; }
+.qat .qmore svg { width: 14px; height: 14px; }
+.qat.below { padding: 2px 10px; border-top: 1px solid var(--line); background: var(--chrome); margin: 0; overflow-x: auto; }
+@media (pointer: coarse) { .qat .qb { height: 40px; min-width: 40px; } }
+.rb.inqat::after { content: ''; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); opacity: .7; }
+.rb { position: relative; }
+.qat .qb .ri, .pf-qi .ri, .pf-qc .ri { overflow: hidden; }
+.qat .qb .ri .gsvg, .qat .qb .ri .rbg { height: 20px; width: auto; max-width: 24px; }
+.pf-qi .ri .gsvg, .pf-qc .ri .gsvg, .pf-qi .ri .rbg, .pf-qc .ri .rbg { height: 24px; width: auto; max-width: 28px; }
+.qat .gsvg, .qat .gsvg text, .pf-qi .gsvg, .pf-qc .gsvg { stroke: none !important; }
+.qat .gsvg text { fill: currentColor; }

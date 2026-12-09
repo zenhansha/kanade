@@ -7,6 +7,8 @@ import { DUR_GLYPH } from '../app.js';
 import { CATEGORIES, SYMBOLS, tilesHtml, symbolById, searchSymbols, iconHtml, glyphSvg } from './symbols.js';
 import { INST } from '../core/score.js';
 import { ROOMS } from '../audio/room.js';
+import { prefs, showCombo } from '../prefs.js';
+import { KEY_CMDS, KEY_CMD, keyLabelOf } from './keys.js';
 
 const G = SMUFL.glyphs;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -48,6 +50,19 @@ const I = {
   ramp: sv('M4 19l5-6 4 3 7-9M15 7h5v5'),
   accomp: sv('M4 19V7l8-2v12M4 11l8-2M16 9v8a2 2 0 1 0 2 2V11h3'),
   guess: sv('M5 18V6l11-2v12M5 9l11-2M18 13a2.5 2.5 0 1 1 3 2.4V17M21 20.5v.01'),
+};
+// キーの操作（keys.js）をクイックアクセスに置いたときの絵
+const QAT_ICON = {
+  save: sv('M5 3h11l3 3v15H5zM8 3v6h8V3M8 21v-7h8v7'), saveAs: sv('M5 3h11l3 3v8M8 3v6h8V3M5 3v18h7M16 16l2 2 4-4'),
+  open: sv('M3 7h6l2 2h10v10H3zM3 7V5h6'), newScore: sv('M6 3h9l4 4v14H6zM15 3v4h4M12 11v6M9 14h6'), print: I.print, exportXML: I.xml,
+  homeScreen: sv('M3 11l9-7 9 7v9h-6v-6H9v6H3z'), prefs: sv('M12 8a4 4 0 1 0 .1 0M4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4'),
+  search: sv('M11 4a7 7 0 1 0 .1 0M21 21l-5-5'), help: sv('M12 3a9 9 0 1 0 .1 0M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17v.5'),
+  ribbon: I.collapse, palette: I.pal, piano: I.piano, fullscreen: I.full, zoomIn: I.zoomIn, zoomOut: I.zoomOut, zoomFit: I.fitW, goto: I.goto,
+  undo: sv('M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3'), redo: sv('m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3'),
+  cut: I.cut, copy: I.copy, paste: I.paste, selectAll: I.selall, delete: I.del, repeat: I.repeat, appendMeasures: I.addM, insertMeasure: I.insM,
+  wider: I.wide, narrower: I.narrow, play: I.play, rewind: I.rewind, loop: I.loop, metronome: I.metro, followToggle: I.follow,
+  slower: '<span class="ticon small bold">−5%</span>', faster: '<span class="ticon small bold">+5%</span>', tie: I.tie, slur: I.slur, cresc: I.cresc, dim: I.dim,
+  modeToggle: I.input, enter: I.input, escape: I.select, rehearsal: '<span class="ticon boxed">A</span>', chordMode: '<span class="ticon bold">和</span>',
 };
 const g = (name) => glyphSvg(name, 'rbg');
 const DURS = [['64th', '1', '64分'], ['32nd', '2', '32分'], ['16th', '3', '16分'], ['eighth', '4', '8分'], ['quarter', '5', '4分'], ['half', '6', '2分'], ['whole', '7', '全']];
@@ -156,7 +171,7 @@ export function buildTabs(app) {
         { id: 'speed', special: 'speed' },
       ] },
       { ja: 'メトロノーム', items: [
-        { id: 'click', ja: 'メトロノーム', title: '再生中にクリックを鳴らす', icon: I.metro, size: 'big', run: () => { a.edit('メトロノーム', () => { pb().click = !pb().click; }); a.toast(pb().click ? 'メトロノーム：オン' : 'メトロノーム：オフ'); }, on: () => !!a.score.settings.playback?.click },
+        { id: 'click', ja: 'メトロノーム', title: '再生中にクリックを鳴らす', icon: I.metro, size: 'big', run: () => a.toggleClick(), on: () => !!a.score.settings.playback?.click },
         { id: 'tapT', ja: 'タップテンポ', title: '拍に合わせてたたいてテンポを決める', icon: g('metNoteQuarterUp'), size: 'mid', run: () => dlg().tempo() },
         { id: 'countIn', ja: 'カウントイン', title: '再生前のカウント', icon: '<span class="ticon bold">1·2</span>', size: 'mid', drop: true, menu: () => [0, 1, 2].map(n => ({ label: `${(a.score.settings.playback?.countIn ?? 1) === n ? '✓ ' : ''}${n ? n + '小節' : 'なし'}`, run: () => a.edit('カウントイン', () => { pb().countIn = n; }) })) },
       ] },
@@ -167,7 +182,7 @@ export function buildTabs(app) {
       ] },
       { ja: '音', items: [
         { id: 'mixer', ja: 'ミキサー', title: '音量・左右・ミュート・ソロ', icon: I.mixer, size: 'big', run: () => tools().mixer() },
-        { id: 'hq', ja: '高音質音源', title: 'ネットにつながっていれば高音質のサンプルで鳴らす', icon: I.wav, size: 'mid', run: () => { a.synth.useSamples = !a.synth.useSamples; a.toast(a.synth.useSamples ? '高音質音源：オン' : '内蔵シンセで再生します'); a.updateUI(); }, on: () => a.synth.useSamples },
+        { id: 'hq', ja: '高音質音源', title: 'ネットにつながっていれば高音質のサンプルで鳴らす', icon: I.wav, size: 'mid', run: () => { a.prefs.set('samples', !a.synth.useSamples); a.toast(a.synth.useSamples ? '高音質音源：オン' : '内蔵シンセで再生します'); }, on: () => a.synth.useSamples },
         { id: 'reverb', ja: '響き', title: '部屋の響き（ホール・部屋・なし）', icon: I.reverb, size: 'mid', drop: true, menu: () => Object.entries(ROOMS).map(([k, r]) => ({ label: `${a.synth.reverb === k ? '✓ ' : ''}${r.ja}`, run: () => a.setReverb(k) })) },
         { id: 'midiOut', ja: '外部 MIDI', title: '外部の MIDI 音源で鳴らす', icon: I.midiOut, size: 'mid', run: () => tools().midiOut() },
         { id: 'pbSet', ja: '詳しい設定', title: '再生の設定', icon: I.more, size: 'mid', run: () => tools().playback() },
@@ -201,8 +216,8 @@ export function buildTabs(app) {
         { id: 'z100', ja: '100%', title: '実際の大きさ', icon: '<span class="ticon small bold">100</span>', size: 'sm', run: () => a.view.setZoom(1) },
       ] },
       { ja: '表示するもの', items: [
-        { id: 'vcolor', ja: '声部の色分け', title: '声部ごとに色を変えて表示', icon: I.color, size: 'mid', run: () => { a.state.colorVoices = !a.state.colorVoices; document.body.classList.toggle('color-voices', a.state.colorVoices); try { localStorage.setItem('kanade.colorVoices', a.state.colorVoices ? '1' : '0'); } catch (e) { /* 使えない環境 */ } a.updateUI(); }, on: () => a.state.colorVoices },
-        { id: 'rangeChk', ja: '音域チェック', title: '楽器の音域から外れた音を赤く', icon: I.range, size: 'mid', run: () => { a.viewOpts.rangeCheck = !a.viewOpts.rangeCheck; a.relayout(); }, on: () => a.viewOpts.rangeCheck },
+        { id: 'vcolor', ja: '声部の色分け', title: '声部ごとに色を変えて表示', icon: I.color, size: 'mid', run: () => a.prefs.set('colorVoices', !a.state.colorVoices), on: () => a.state.colorVoices },
+        { id: 'rangeChk', ja: '音域チェック', title: '楽器の音域から外れた音を赤く', icon: I.range, size: 'mid', run: () => a.setView({ rangeCheck: !a.viewOpts.rangeCheck }), on: () => a.viewOpts.rangeCheck },
         { id: 'pianoV', ja: '画面鍵盤', title: '画面鍵盤の表示／非表示', icon: I.piano, size: 'mid', run: () => a.piano.toggle(), on: () => !a.piano.el.hidden },
         { id: 'panelV', ja: '記号パレット', title: '記号パレット（F9）', icon: I.panel, size: 'mid', run: () => a.ribbon.togglePanel(), on: () => a.ribbon.panelOpen },
         { id: 'themeV', ja: 'テーマ', title: '明るい / 暗い', icon: I.theme, size: 'mid', drop: true, menu: () => [['auto', '端末の設定に合わせる'], ['light', 'ライト'], ['dark', 'ダーク']].map(([v, l]) => ({ label: `${(a.theme || 'auto') === v ? '✓ ' : ''}${l}`, run: () => a.setTheme(v) })) },
@@ -239,7 +254,7 @@ export function buildTabs(app) {
         { id: 'print', ja: '印刷 / PDF', title: '印刷 / PDF に保存（Ctrl+P）', icon: I.print, size: 'mid', run: () => a.print() },
       ] },
       { ja: 'チェック', items: [
-        { id: 'rangeChk2', ja: '音域チェック', title: '楽器の音域から外れた音を赤く', icon: I.range, size: 'mid', run: () => { a.viewOpts.rangeCheck = !a.viewOpts.rangeCheck; a.relayout(); }, on: () => a.viewOpts.rangeCheck },
+        { id: 'rangeChk2', ja: '音域チェック', title: '楽器の音域から外れた音を赤く', icon: I.range, size: 'mid', run: () => a.setView({ rangeCheck: !a.viewOpts.rangeCheck }), on: () => a.viewOpts.rangeCheck },
       ] },
     ] },
   ];
@@ -253,6 +268,7 @@ export class Ribbon {
     this.cmds = {};
     this.tab = 'home';
     try { const t = localStorage.getItem('kanade.tab'); if (t && this.tabs.some(x => x.id === t)) this.tab = t; } catch (e) { /* 使えない環境 */ }
+    if (prefs.get('tabStart') !== 'last') this.tab = prefs.get('tabStart');
     this.panelOpen = false;
     try { this.panelOpen = localStorage.getItem('kanade.panel') === '1'; } catch (e) { /* 使えない環境 */ }
     try { this.recent = JSON.parse(localStorage.getItem('kanade.recentSym') || '[]'); } catch (e) { this.recent = []; }
@@ -270,6 +286,13 @@ export class Ribbon {
     this.panelEl.addEventListener('change', (e) => { if (e.target.id === 'rbSpeed' && this.app.player.playing) { this.app.player.stop(true); this.app.togglePlay(); } });
     document.getElementById('rbCollapse').onclick = () => this.setCollapsed(!document.body.classList.contains('rb-collapsed'));
     try { if (localStorage.getItem('kanade.rbCollapsed') === '1') document.body.classList.add('rb-collapsed'); } catch (e) { /* 使えない環境 */ }
+    const rs = prefs.get('ribbonStart');
+    if (rs !== 'last') document.body.classList.toggle('rb-collapsed', rs === 'collapsed');
+    // リボンのボタン・記号を右クリック（長押し）→ クイックアクセスツールバーに追加
+    this.bindQatAdd(this.panelEl);
+    this.bindQatAdd(this.sideEl);
+    this.bindQatAdd(document.body, '.menu.gallery');
+    this.renderQat();
     this.updateCollapseIcon();
     document.body.classList.toggle('panel-open', this.panelOpen);
   }
@@ -307,11 +330,125 @@ export class Ribbon {
     b.title = c ? 'リボンを表示' : 'リボンをたたむ（楽譜を広く）';
   }
 
+  // ───────── クイックアクセスツールバー（Word と同じ。よく使う操作を上のバーに並べる） ─────────
+  // id の形：リボンのボタンの id（例 'transpose'・'gal:artic'）/ 'k:<キーの操作>'（keys.js）/ 'sym:<記号>'（記号パレット）
+  qatItem(id) {
+    const a = this.app;
+    if (id.startsWith('k:')) {
+      const c = KEY_CMD[id.slice(2)];
+      return c && { id, ja: c.ja.replace(/（.*?）$/, ''), title: c.ja, icon: QAT_ICON[c.id] || `<span class="ticon small bold">${esc(c.ja.slice(0, 2))}</span>`, run: (anchor) => c.run(a, { shiftKey: false }, anchor), key: keyLabelOf(c.id) };
+    }
+    const it = this.cmds[id];
+    if (it && !it.special) return { id, ja: it.ja, title: it.title || it.ja, icon: it.icon, run: (anchor) => this.run(it, anchor), on: it.on, dis: it.dis };
+    if (id.startsWith('sym:')) {
+      const s = symbolById(id.slice(4));
+      return s && { id, ja: s.ja.replace(/（.*?）$/, ''), title: s.ja, icon: iconHtml(s.icon), run: () => this.applySymbol(s.id) };
+    }
+    return null;
+  }
+  // QAT に入れられるものの一覧（環境設定で選ぶとき）
+  qatChoices() {
+    const out = [];
+    for (const t of this.tabs) for (const gr of t.groups) for (const it of gr.items) if (!it.special) out.push({ id: it.id, ja: it.ja, where: `${t.ja}${gr.ja ? ' › ' + gr.ja : ''}`, icon: it.icon });
+    for (const c of KEY_CMDS) if (!out.some(o => o.ja === c.ja)) out.push({ id: 'k:' + c.id, ja: c.ja, where: 'キーの操作 › ' + c.g, icon: QAT_ICON[c.id] || '' });
+    for (const s of SYMBOLS) if (!this.cmds['sym:' + s.id]) out.push({ id: 'sym:' + s.id, ja: s.ja, where: '記号 › ' + (CATEGORIES.find(c => c.id === s.cat)?.ja || ''), icon: iconHtml(s.icon) });
+    return out;
+  }
+  renderQat() {
+    const a = this.app, list = prefs.get('qat');
+    let el = document.getElementById('qat');
+    if (!el) { el = document.createElement('div'); el.id = 'qat'; el.className = 'qat'; }
+    const below = prefs.get('qatPos') === 'below';
+    const host = below ? document.querySelector('#topbar .rpanel-wrap') : document.querySelector('#topbar .tbar .spacer');
+    if (below) { if (el.parentNode !== host.parentNode || el.previousElementSibling !== host) host.after(el); } else if (el.nextElementSibling !== host) host.before(el);
+    el.classList.toggle('below', below);
+    el.classList.toggle('labels', prefs.get('qatLabels'));
+    el.innerHTML = list.map((id, i) => { const q = this.qatItem(id); return q ? `<button class="tb qb" data-qi="${i}" title="${esc(q.title)}${q.key ? '（' + esc(showCombo(q.key)) + '）' : ''}"><span class="ri">${q.icon || ''}</span><span class="ql">${esc(q.ja)}</span></button>` : ''; }).join('') +
+      `<button class="tb icon qmore" data-qact="more" title="クイックアクセスツールバーの設定">${I.expand}</button>`;
+    el.onclick = (e) => {
+      if (this.qatLong) { this.qatLong = false; return; }
+      const b = e.target.closest('[data-qi]');
+      if (b) { a.synth.ensure(); const q = this.qatItem(list[+b.dataset.qi]); q?.run(b); return this.update(); }
+      if (e.target.closest('[data-qact="more"]')) this.qatMenu(e.target.closest('[data-qact]'));
+    };
+    const menuAt = (b, x, y) => { const i = +b.dataset.qi, L = prefs.get('qat'); const q = this.qatItem(L[i]); a.dialogs.menu({ x, y }, [{ head: q?.ja || '' },
+      ...(i > 0 ? [{ label: '左へ', run: () => { [L[i - 1], L[i]] = [L[i], L[i - 1]]; prefs.set('qat', L); } }] : []),
+      ...(i < L.length - 1 ? [{ label: '右へ', run: () => { [L[i + 1], L[i]] = [L[i], L[i + 1]]; prefs.set('qat', L); } }] : []),
+      { label: 'クイックアクセスツールバーから外す', run: () => { L.splice(i, 1); prefs.set('qat', L); } },
+      '-', { label: 'クイックアクセスツールバーの設定…', run: () => this.app.settings.open('bar') }]); };
+    el.oncontextmenu = (e) => { const b = e.target.closest('[data-qi]'); if (!b) return; e.preventDefault(); menuAt(b, e.clientX, e.clientY); };
+    el.onpointerdown = (e) => {
+      const b = e.target.closest('[data-qi]');
+      if (!b || e.pointerType === 'mouse') return;
+      clearTimeout(this.qatT);
+      const x = e.clientX, y = e.clientY;
+      this.qatT = setTimeout(() => { this.qatLong = true; menuAt(b, x, y); }, prefs.get('longPress'));
+      const cancel = () => { clearTimeout(this.qatT); window.removeEventListener('pointerup', cancel, true); window.removeEventListener('pointercancel', cancel, true); };
+      window.addEventListener('pointerup', cancel, true); window.addEventListener('pointercancel', cancel, true);
+    };
+    // 上のバーにもともとあるボタン（環境設定で隠せる）
+    const show = (ids, on) => ids.forEach(id => { const b = document.getElementById(id); if (b) b.hidden = !on; });
+    show(['btnSearch'], prefs.get('tbSearch'));
+    show(['btnUndo', 'btnRedo'], prefs.get('tbUndo'));
+    show(['btnRewind', 'btnRec', 'btnPlay'], prefs.get('tbPlay'));
+    show(['btnTempo'], prefs.get('tbTempo'));
+    show(['btnMidi'], prefs.get('tbMidi'));
+    show(['btnFull'], prefs.get('tbFull'));
+    show(['btnHelp'], prefs.get('tbHelp'));
+    show(['btnPrefs'], prefs.get('tbPrefs'));
+    this.update();
+  }
+  // ▾ を押したとき：よく使う操作にチェックを付けて出し入れ（Word と同じ）
+  qatMenu(anchor) {
+    const L = prefs.get('qat');
+    const common = ['k:save', 'k:open', 'k:newScore', 'k:print', 'k:undo', 'k:redo', 'cut', 'copy', 'paste', 'playB', 'loop', 'click', 'transpose', 'insts', 'pageSetup', 'k:prefs', 'k:palette', 'k:piano', 'k:followToggle'];
+    const toggle = (id) => { const l = prefs.get('qat'); const i = l.indexOf(id); if (i >= 0) l.splice(i, 1); else l.push(id); prefs.set('qat', l); };
+    this.app.dialogs.menu(anchor, [{ head: 'クイックアクセスツールバー' },
+      ...common.map(id => { const q = this.qatItem(id); return q && { label: (L.includes(id) ? '✓ ' : '') + q.ja, run: () => toggle(id) }; }).filter(Boolean),
+      '-',
+      { label: 'その他のコマンド…（全部から選ぶ）', run: () => this.app.settings.open('bar') },
+      { label: prefs.get('qatPos') === 'below' ? '上のバーに表示' : 'リボンの下に表示', run: () => prefs.set('qatPos', prefs.get('qatPos') === 'below' ? 'top' : 'below') },
+      { label: (prefs.get('qatLabels') ? '✓ ' : '') + 'ボタンに名前も出す', run: () => prefs.set('qatLabels', !prefs.get('qatLabels')) }]);
+  }
+  // 右クリック・長押しで「クイックアクセスツールバーに追加」
+  bindQatAdd(root, within = null) {
+    const idOf = (t) => {
+      if (within && !t.closest(within)) return null;
+      const c = t.closest('[data-cmd]');
+      if (c && !c.dataset.cmd.includes('mode:') && !c.dataset.cmd.startsWith('voice:') && this.cmds[c.dataset.cmd] && !this.cmds[c.dataset.cmd].special) return c.dataset.cmd;
+      const s = t.closest('[data-sym]');
+      if (s) return 'sym:' + s.dataset.sym;
+      return null;
+    };
+    const open = (id, x, y) => {
+      const q = this.qatItem(id);
+      if (!q) return;
+      const L = prefs.get('qat'), on = L.includes(id);
+      this.app.dialogs.menu({ x, y }, [{ head: q.ja }, { label: on ? 'クイックアクセスツールバーから外す' : 'クイックアクセスツールバーに追加', run: () => { if (on) L.splice(L.indexOf(id), 1); else L.push(id); prefs.set('qat', L); this.app.toast(on ? '外しました' : 'クイックアクセスツールバーに追加しました'); } },
+        { label: 'クイックアクセスツールバーの設定…', run: () => this.app.settings.open('bar') }]);
+    };
+    root.addEventListener('contextmenu', (e) => { const id = idOf(e.target); if (!id) return; e.preventDefault(); e.stopPropagation(); open(id, e.clientX, e.clientY); });
+    let t = null, fired = false;
+    root.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      const id = idOf(e.target);
+      if (!id) return;
+      fired = false;
+      const x = e.clientX, y = e.clientY;
+      clearTimeout(t);
+      t = setTimeout(() => { fired = true; open(id, x, y); }, prefs.get('longPress') + 150);
+    });
+    const stop = () => clearTimeout(t);
+    root.addEventListener('pointerup', stop); root.addEventListener('pointercancel', stop); root.addEventListener('pointermove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 6) stop(); });
+    // 長押しでメニューを出したときは、指を離したときのクリック（ボタンが動く）を止める
+    root.addEventListener('click', (e) => { if (fired) { fired = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  }
+
   btnHtml(it) {
     if (it.special === 'mode') return `<div class="mode-switch"><button data-cmd="mode:select" class="sel" title="選択モード（Esc）">${I.select}<span>選択</span></button><button data-cmd="mode:input" class="inp" title="入力モード（N）">${I.input}<span>入力</span></button></div>`;
     if (it.special === 'voices') return `<div class="voices">${[0, 1, 2, 3].map(v => `<button class="rb sm" data-cmd="voice:${v}" data-v="${v}" title="声部${v + 1}（Alt+${v + 1}）"><span class="ticon bold">${v + 1}</span></button>`).join('')}</div>`;
     if (it.special === 'speed') return `<label class="speed" title="再生の速さ"><span>速さ</span><input type="range" id="rbSpeed" min="40" max="150" step="5" value="${Math.round((this.app.speed || 1) * 100)}"><b id="rbSpeedL">${Math.round((this.app.speed || 1) * 100)}%</b></label>`;
-    const cls = `rb ${it.size || 'mid'}${it.drop ? ' drop' : ''}`;
+    const cls = `rb ${it.size || 'mid'}${it.drop ? ' drop' : ''}${prefs.get('qat').includes(it.id) ? ' inqat' : ''}`;
     return `<button class="${cls}" data-cmd="${esc(it.id)}" title="${esc(it.title || it.ja)}${it.key ? `（${esc(it.key)}）` : ''}"><span class="ri">${it.icon || ''}</span>${it.size === 'sm' ? '' : `<span class="rl">${esc(it.ja)}${it.drop ? '<i class="caret"></i>' : ''}</span>`}${it.key && it.size === 'sm' ? `<span class="key">${esc(it.key.replace('Shift+', '⇧'))}</span>` : ''}</button>`;
   }
   renderPanel() {

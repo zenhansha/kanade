@@ -47,14 +47,6 @@ export class Home {
         this.metaT = setTimeout(() => { a.edit('スコア情報', () => { a.score.meta[k] = v.trim(); }); a.updateTitle(); }, 350);
       }
     });
-    this.el.addEventListener('change', (e) => {
-      const o = e.target.dataset?.opt;
-      if (!o) return;
-      const a = this.app, on = e.target.checked;
-      if (o === 'startLast') { try { localStorage.setItem('kanade.startLast', on ? '1' : '0'); } catch (err) { /* 使えない環境 */ } }
-      if (o === 'colorVoices') { a.state.colorVoices = on; document.body.classList.toggle('color-voices', on); try { localStorage.setItem('kanade.colorVoices', on ? '1' : '0'); } catch (err) { /* 使えない環境 */ } }
-      if (o === 'samples') a.synth.useSamples = on;
-    });
     this.el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' && this.canBack) this.hide(); });
     this.el.addEventListener('contextmenu', (e) => { const d = e.target.closest('[data-doc]'); if (d) { e.preventDefault(); this.docMenu(d.dataset.doc, { x: e.clientX, y: e.clientY }); } });
   }
@@ -92,13 +84,15 @@ export class Home {
         ${nav('home', 'ホーム', 'home')}${nav('new', '新規', 'new')}${nav('open', '開く', 'open')}
         ${cb ? `<hr>${nav('info', '情報', 'info')}<button class="hn" data-act="save">${NAV_I.save}<span>保存</span></button><button class="hn" data-act="saveAs">${NAV_I.saveAs}<span>${canPickFiles ? '名前を付けて保存' : 'ファイルに書き出す'}</span></button>${nav('export', '書き出し', 'exp')}<button class="hn" data-act="print">${NAV_I.print}<span>印刷 / PDF</span></button><button class="hn" data-act="close">${NAV_I.close}<span>閉じる</span></button>` : ''}
         <div class="hm-sp"></div>
-        ${nav('options', 'オプション', 'opt')}<button class="hn" data-act="help">${NAV_I.help}<span>使い方</span></button>
+        ${nav('options', '環境設定', 'opt')}<button class="hn" data-act="help">${NAV_I.help}<span>使い方</span></button>
       </aside>
       <main class="hm-main" id="hmMain">${this.pageHtml()}</main>
       ${this.verHtml()}
     </div>`;
     this.fillThumbs();
     this.checkVersion();
+    if (this.page === 'options') a.settings.bind(this.el.querySelector('#hmMain'));
+    else a.settings?.stopRec();
     void a;
   }
 
@@ -137,7 +131,7 @@ export class Home {
         ${this.docsHtml('この端末の楽譜（自動保存）')}`;
       case 'info': return this.infoHtml();
       case 'export': return this.exportHtml();
-      case 'options': return this.optionsHtml();
+      case 'options': return this.app.settings.html();
       default: return `<h1>${greet()}</h1>
         <div class="hm-row-h"><h2>新規</h2><button class="lnk" data-nav="new">その他のテンプレート →</button></div>
         ${this.tmplHtml(6)}
@@ -198,23 +192,6 @@ export class Home {
       ${item('exSvg', 'SVG', '拡大してもきれいな図。資料づくりに')}
     </div>`;
   }
-  optionsHtml() {
-    const a = this.app;
-    const ck = (id, on, label, sub = '') => `<label class="ck opt"><input type="checkbox" data-opt="${id}"${on ? ' checked' : ''}><span>${label}${sub ? `<small>${sub}</small>` : ''}</span></label>`;
-    let startLast = false;
-    try { startLast = localStorage.getItem('kanade.startLast') === '1'; } catch (e) { /* 使えない環境 */ }
-    return `<h1>オプション</h1><div class="hm-opt">
-      ${ck('startLast', startLast, '起動したら前回の楽譜をすぐ開く', 'オフのときは、このホーム画面から始まります（Word と同じ）')}
-      ${ck('colorVoices', a.state.colorVoices, '声部を色分けして表示')}
-      ${ck('samples', a.synth.useSamples, '高音質音源を使う（ネット接続時）')}
-      <div class="field"><span>テーマ</span><div class="chips">${[['auto', '端末に合わせる'], ['light', 'ライト'], ['dark', 'ダーク']].map(([v, l]) => `<button class="chip${(a.theme || 'auto') === v ? ' on' : ''}" data-theme="${v}">${l}</button>`).join('')}</div></div>
-      <div class="field"><span>ページの並べ方</span><div class="chips">${[['vertical', '縦に並べる'], ['horizontal', '横に並べる'], ['spread', '見開き'], ['scroll', '1段スクロール']].map(([v, l]) => `<button class="chip${a.viewOpts.arrange === v ? ' on' : ''}" data-arr="${v}">${l}</button>`).join('')}</div></div>
-      ${a.isInstalled ? '' : '<button class="hbtn" data-act="install">アプリとしてインストール…</button>'}
-      <p class="hm-lead">楽譜はこの端末の中に自動で保存されます（ネットには送りません）。</p>
-      <p class="hm-lead">ピアノの音：Salamander Grand Piano（作者 Alexander Holm、CC BY 3.0）を短くして使っています。</p>
-    </div>`;
-  }
-
   // ───────── サムネイル（ページ1の上のほう） ─────────
   async fillThumbs() {
     const els = [...this.el.querySelectorAll('[data-th], [data-tth]')];

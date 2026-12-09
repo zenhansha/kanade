@@ -20,6 +20,8 @@ import * as LI from '../js/audio/listen.js';
 import { buildGroups, Follower, tempoRate } from '../js/audio/follow.js';
 import * as AC from '../js/core/accomp.js';
 import fs from 'node:fs';
+import { Prefs, PREF_DEFS, cleanPref, comboFromEvent, canonCombo, showCombo } from '../js/prefs.js';
+import { KEY_CMDS, buildKeyMap, keysOf } from '../js/ui/keys.js';
 
 let pass = 0, fail = 0;
 const tests = [];
@@ -1121,6 +1123,79 @@ test('バージョン：js/version.js と sw.js のキャッシュ名がそろ�
   const walk = (dir) => { for (const f of fs.readdirSync(new URL('../' + dir, import.meta.url), { withFileTypes: true })) { const p = dir + '/' + f.name; if (f.isDirectory()) walk(p); else if (p.endsWith('.js') && !shell.includes(`'${p}'`)) missing.push(p); } };
   walk('js');
   eq(missing.join(', '), '', 'SHELL に入っていない js');
+});
+
+test('環境設定：初期値・範囲の外は直す・初期値と同じなら保存しない・前の版の設定を引き継ぐ', () => {
+  const mem = new Map([['kanade.arrange', 'scroll'], ['kanade.colorVoices', '0'], ['kanade.startLast', '1']]);
+  const store = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };
+  const p = new Prefs(store);
+  eq(p.get('arrange'), 'scroll', '前の版の「ページの並べ方」');
+  eq(p.get('colorVoices'), false);
+  eq(p.get('startLast'), true);
+  eq(p.get('follow'), 'page', '初期値');
+  p.set('volume', 999);
+  eq(p.get('volume'), 100, '範囲の外は端に');
+  p.set('followAt', 47);
+  eq(p.get('followAt'), 45, '刻みにそろえる');
+  eq(p.set('follow', 'xyz'), false, '知らない選択肢は入れない');
+  p.set('follow', 'page');
+  eq(p.isDefault('follow'), true, '初期値と同じなら保存しない');
+  let seen = null;
+  p.on((ids) => { seen = ids; });
+  p.set('qat', ['k:save', 'transpose', 3]);
+  eq(p.get('qat'), ['k:save', 'transpose']);
+  eq(seen, ['qat'], '変わったことを知らせる');
+  // 2回目に開くと、保存したものが読める（前の版の設定は読み直さない）
+  mem.set('kanade.arrange', 'vertical');
+  const p2 = new Prefs(store);
+  eq(p2.get('arrange'), 'scroll');
+  eq(p2.get('volume'), 100);
+  // 書き出し → 読み込み
+  const txt = p2.exportText();
+  const p3 = new Prefs({ getItem: () => '{}', setItem: () => {} });
+  eq(p3.importText(txt) > 0, true);
+  eq(p3.get('qat'), ['k:save', 'transpose']);
+  let bad = false;
+  try { p3.importText('{"a":1}'); } catch (e) { bad = true; }
+  eq(bad, true, 'ほかのファイルは読み込まない');
+  p3.reset();
+  eq(p3.get('arrange'), 'vertical');
+  // 全部の設定に初期値と画面の名前がある
+  for (const d of PREF_DEFS) eq(cleanPref(d.id, d.def) !== undefined, true, d.id + ' の初期値');
+  for (const d of PREF_DEFS.filter(x => x.g)) eq(!!d.ja, true, d.id + ' の名前');
+});
+
+test('ショートカット：押したキーの書き方・初期のキーが重なっていない・付け替えが効く', () => {
+  const ev = (o) => ({ ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...o });
+  eq(comboFromEvent(ev({ key: 'z', code: 'KeyZ', ctrlKey: true, shiftKey: true })), 'Ctrl+Shift+Z');
+  eq(comboFromEvent(ev({ key: 's', code: 'KeyS', metaKey: true })), 'Ctrl+S', 'Mac の ⌘ も Ctrl');
+  eq(comboFromEvent(ev({ key: '<', code: 'Comma', shiftKey: true })), '<', '記号は出た文字（Shift は書かない）');
+  eq(comboFromEvent(ev({ key: '+', code: 'Semicolon', shiftKey: true })), 'Plus');
+  eq(comboFromEvent(ev({ key: '5', code: 'Digit5' })), '5');
+  eq(comboFromEvent(ev({ key: '5', code: 'Numpad5' })), 'Num5');
+  eq(comboFromEvent(ev({ key: '¡', code: 'Digit1', altKey: true })), 'Alt+1', 'Mac の Option+数字');
+  eq(comboFromEvent(ev({ key: ' ', code: 'Space' })), 'Space');
+  eq(comboFromEvent(ev({ key: 'ArrowUp', code: 'ArrowUp', shiftKey: true })), 'Shift+ArrowUp');
+  eq(comboFromEvent(ev({ key: 'Shift', code: 'ShiftLeft', shiftKey: true })), null, 'Shift だけは数えない');
+  eq(comboFromEvent(ev({ key: 'Process', code: 'KeyA' })), 'A', '日本語入力中でも場所で決める');
+  eq(canonCombo('shift+ctrl+z'), 'Ctrl+Shift+Z');
+  eq(canonCombo('Cmd+k'), 'Ctrl+K');
+  eq(showCombo('Ctrl+Plus').includes('+'), true);
+  // 初期のキーは1つの操作にだけ（同じキーで2つ動かない）・書き方がそろっている
+  const used = new Map(), dup = [];
+  for (const c of KEY_CMDS) for (const k of c.keys) { if (canonCombo(k) !== k) dup.push('書き方 ' + k); if (used.has(k)) dup.push(k + '：' + used.get(k) + ' と ' + c.id); used.set(k, c.id); }
+  eq(dup, [], '重なり');
+  eq(new Set(KEY_CMDS.map(c => c.id)).size, KEY_CMDS.length, 'id が重なっていない');
+  const m0 = buildKeyMap({});
+  eq(m0.get('Ctrl+Z'), 'undo');
+  eq(m0.get('Space'), 'play');
+  eq(m0.get('Shift+C'), 'noteC');
+  // 付け替え：スラーを Ctrl+L に、再生を P に
+  const m1 = buildKeyMap({ slur: ['Ctrl+L'], play: ['P', 'Space'] });
+  eq(m1.get('Ctrl+L'), 'slur');
+  eq(m1.get('S'), undefined, '元の S はもう効かない');
+  eq(m1.get('P'), 'play');
+  eq(keysOf('slur', { slur: [] }), [], 'キーを全部外せる');
 });
 
 for (const [name, fn] of tests) {

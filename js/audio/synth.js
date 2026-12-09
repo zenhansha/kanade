@@ -84,7 +84,7 @@ export class Synth {
     comp.threshold.value = -9; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
     comp.connect(this.clip);
     this.master = ctx.createGain();
-    this.master.gain.value = 0.7;
+    this.master.gain.value = this.volume ?? 0.7;
     this.master.connect(comp);
     this.live = ctx.createGain();
     this.live.gain.value = 0.7;
@@ -129,6 +129,11 @@ export class Synth {
     return this.ctx;
   }
   get now() { return this.ctx ? this.ctx.currentTime : 0; }
+  // 全体の音量（環境設定。0〜1）
+  setVolume(v) {
+    this.volume = v;
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
+  }
 
   wave(fam) {
     if (!this.waves[fam]) {

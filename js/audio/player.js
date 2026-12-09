@@ -421,6 +421,7 @@ export class Player {
     this.onTick = null;
     this.onStop = null;
     this.midiOut = null; // 外部 MIDI 音源へ送るとき（midi.js の MidiInput）
+    this.visualDelay = 0; // 再生の線を遅らせる秒（環境設定の「再生の線のずれを直す」）
   }
 
   // opts: { click: メトロノーム, countIn: カウントインの小節数, filter: 鳴らす音を選ぶ, keepGoing: 最後まで行っても止めない（録音用）,
@@ -487,7 +488,10 @@ export class Player {
         this.stop(true); this.start(score, opts.loop.m1, { ...o, countIn: 0 }); return;
       }
       if (pos > perf.total + 0.3 && !opts.keepGoing) { this.stop(); return; }
-      if (this.onTick && pos >= fromSec) this.onTick(perf.secToPos(Math.min(pos, perf.total - 1e-6)), pos);
+      // 線は「スピーカーから音が出ている所」に合わせる：音の出口までの遅れ（outputLatency）と、設定のずれの分だけ戻す
+      const ctx = this.synth.ctx;
+      const shown = pos - (ctx?.outputLatency || 0) - this.visualDelay;
+      if (this.onTick && shown >= fromSec) this.onTick(perf.secToPos(Math.min(shown, perf.total - 1e-6)), pos);
       this.raf = requestAnimationFrame(frame);
     };
     this.raf = requestAnimationFrame(frame);

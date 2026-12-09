@@ -3,6 +3,7 @@ import { SMUFL } from '../smufl.js';
 import { tickToX } from '../engrave/layout.js';
 import { clefInfo } from '../core/score.js';
 import { fromDiatonic, keyAlter, spellMidi } from '../core/music.js';
+import { prefs } from '../prefs.js';
 
 const G = SMUFL.glyphs;
 const MM_PX = 96 / 25.4;
@@ -63,7 +64,11 @@ export class ScoreView {
     return Math.max(0.4, Math.min(3, z));
   }
   // 「画面に合わせる」に戻す
-  resetZoom() { this.fit = true; this.zoom = this.fitZoom(); }
+  // 環境設定の「楽譜を開いたときの大きさ」が決まった倍率なら、その倍率
+  resetZoom() {
+    const z = prefs.get('zoomStart');
+    if (z === 'fit' || !(+z > 0)) { this.fit = true; this.zoom = this.fitZoom(); } else { this.fit = false; this.zoom = +z; }
+  }
   // ウィンドウの大きさが変わったとき（PC ではよくある）。合わせた状態なら倍率も合わせ直す
   onResize() {
     if (!this.L) return;
@@ -421,6 +426,7 @@ export class ScoreView {
 
   // マウスを乗せた音符をうっすら色付け（PC 用。クリックで選べることが分かるように）
   hover(id) {
+    if (id && !prefs.get('hover')) id = null;
     if (id === this.hoverId) return;
     this.hoverId = id;
     this.highlight(id ? [id] : [], 'hov');
@@ -440,9 +446,76 @@ export class ScoreView {
     const wr = w.getBoundingClientRect(), sr = sc.getBoundingClientRect();
     const px = wr.left - sr.left + sc.scrollLeft + x * sp;
     const py = wr.top - sr.top + sc.scrollTop + y * sp;
-    if (py < sc.scrollTop + margin) sc.scrollTo({ top: py - margin * 1.5, behavior: 'smooth' });
-    else if (py > sc.scrollTop + sc.clientHeight - margin * 2) sc.scrollTo({ top: py - sc.clientHeight / 2, behavior: 'smooth' });
-    if (px < sc.scrollLeft + margin || px > sc.scrollLeft + sc.clientWidth - margin) sc.scrollTo({ left: Math.max(0, px - sc.clientWidth / 2) });
+    // 縦と横をいっしょに1回でスクロールする（別々に呼ぶと、あとの方が前のなめらかなスクロールを止めてしまう）
+    let top = sc.scrollTop, left = sc.scrollLeft;
+    if (py < sc.scrollTop + margin) top = py - margin * 1.5;
+    else if (py > sc.scrollTop + sc.clientHeight - margin * 2) top = py - sc.clientHeight / 2;
+    if (px < sc.scrollLeft + margin || px > sc.scrollLeft + sc.clientWidth - margin) left = Math.max(0, px - sc.clientWidth / 2);
+    if (Math.abs(top - sc.scrollTop) > 1 || Math.abs(left - sc.scrollLeft) > 1) sc.scrollTo({ left: Math.max(0, left), top: Math.max(0, top), behavior: 'smooth' });
+  }
+
+  // ───────── 再生についていくスクロール ─────────
+  // ページの中の段の位置（スクロールする中身の座標・px）
+  sysBoxPx(k) {
+    const L = this.L, s = L.systems[k], w = this.wraps[s?.page];
+    if (!s || !w) return null;
+    const sc = this.scroller, sp = this.spPx, sr = sc.getBoundingClientRect(), r = w.getBoundingClientRect();
+    const pl = r.left - sr.left + sc.scrollLeft, pt = r.top - sr.top + sc.scrollTop;
+    return { l: pl + s.x0 * sp, r: pl + s.x1 * sp, t: pt + (s.top - 1.5) * sp, b: pt + (s.bottom + 1.5) * sp, pl, pt, pw: r.width, ph: r.height, page: s.page };
+  }
+  followReset() { this.followGoal = null; }
+  // mode = 'page'：ページめくり（今の段がはみ出す前・次の段を見せる位置に来たら、まとめて送る）
+  //        'line'：いつも同じ高さ（今の段の上を、画面の上から決まった位置に）
+  // 何回呼ばれても、行き先が同じならスクロールを出し直さない（出し直すと、なめらかなスクロールがガタガタになる）
+  followPlayback(m, t, mode = 'page') {
+    const L = this.L, mg = L?.measures[m];
+    if (!mg) return;
+    const sc = this.scroller, sp = this.spPx;
+    const k = mg.sys, sy = L.systems[k], cur = this.sysBoxPx(k);
+    if (!cur) return;
+    const vw = sc.clientWidth, vh = sc.clientHeight;
+    const maxL = Math.max(0, sc.scrollWidth - vw), maxT = Math.max(0, sc.scrollHeight - vh);
+    // 今スクロールしている途中なら、その行き先を「今の画面」として考える
+    const g = this.followGoal;
+    const vl = g ? g.left : sc.scrollLeft, vt = g ? g.top : sc.scrollTop;
+    let left = vl, top = vt;
+    const x = cur.pl + tickToX(mg, t) * sp;
+    // ── 横 ──
+    const scrollMode = this.app.viewOpts.arrange === 'scroll';
+    if (scrollMode || cur.r - cur.l > vw - 16) {
+      // 段が画面より横に長い：線が右の 80% を越えたら（左にはみ出したら）、線が左から 20% に来るように
+      if (x > vl + vw * 0.8 || x < vl + vw * 0.04) left = x - vw * 0.2;
+    } else if (cur.l < vl - 2 || cur.r > vl + vw + 2) {
+      left = cur.pw <= vw ? cur.pl - (vw - cur.pw) / 2 : cur.l - 12;
+    }
+    // ── 縦 ──
+    if (mode === 'line') {
+      top = cur.t - vh * prefs.get('followPos') / 100;
+    } else {
+      const frac = (tickToX(mg, t) - sy.contentX) / Math.max(1, sy.x1 - sy.contentX);
+      const nxt = !scrollMode && L.systems[k + 1] && frac * 100 >= prefs.get('followAt') ? this.sysBoxPx(k + 1) : null;
+      const inV = (b) => b.t >= vt - 2 && b.b <= vt + vh + 2;
+      if (!inV(cur) || (nxt && !inV(nxt))) {
+        // ページ全体が画面に入って、次の段も同じページ：ページの頭にそろえる（紙の楽譜と同じ見え方）
+        // そうでなければ、今の段を画面の上に（次の段はその下に見える）
+        if (cur.ph <= vh && (!nxt || nxt.page === cur.page)) top = cur.pt - 8;
+        else top = cur.t - 8;
+      }
+    }
+    left = Math.round(Math.min(maxL, Math.max(0, left)));
+    top = Math.round(Math.min(maxT, Math.max(0, top)));
+    if (g && Math.abs(g.left - left) < 3 && Math.abs(g.top - top) < 3) return;
+    if (!g && Math.abs(sc.scrollLeft - left) < 3 && Math.abs(sc.scrollTop - top) < 3) return;
+    this.followGoal = { left, top };
+    sc.scrollTo({ left, top, behavior: prefs.get('followSmooth') ? 'smooth' : 'auto' });
+  }
+  // 小節の段が画面の上の方に来るように（再生を止めたとき、始めた所へ戻る）
+  revealMeasure(m) {
+    const mg = this.L?.measures[m];
+    const b = mg && this.sysBoxPx(mg.sys);
+    if (!b) return;
+    const sc = this.scroller;
+    sc.scrollTo({ left: b.r - b.l > sc.clientWidth ? Math.max(0, b.pl + mg.x0 * this.spPx - 24) : sc.scrollLeft, top: Math.max(0, b.t - 8), behavior: 'smooth' });
   }
 
   // ── ピンチズーム（iPad Safari の gesture イベント / PC の Ctrl+ホイール） ──
@@ -473,6 +546,8 @@ export class ScoreView {
     sc.addEventListener('wheel', (e) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
+      // 環境設定で Ctrl＋ホイールの拡大をやめたとき：ふつうにスクロールする（ブラウザごと拡大されないように）
+      if (!prefs.get('wheelZoom')) { sc.scrollBy({ left: e.deltaX, top: e.deltaY }); return; }
       const r = sc.getBoundingClientRect();
       this.setZoom(this.zoom * Math.exp(-e.deltaY * 0.0025), { cx: e.clientX - r.left, cy: e.clientY - r.top, sl: sc.scrollLeft, st: sc.scrollTop });
     }, { passive: false });

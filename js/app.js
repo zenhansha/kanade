@@ -12,6 +12,8 @@ import { Home } from './ui/home.js';
 import { Piano } from './ui/piano.js';
 import { Dialogs } from './ui/dialogs.js';
 import { bindKeys } from './ui/keys.js';
+import { prefs } from './prefs.js';
+import { Settings } from './ui/settings.js';
 import { Synth } from './audio/synth.js';
 import { Player } from './audio/player.js';
 import { MidiInput } from './midi.js';
@@ -38,17 +40,12 @@ export class App {
       grace: false, openSpan: null, verse: 0,
     };
     // 表示の設定：part = パート譜で表示するパート（null ならスコア）、transposed = 移調楽器を記譜音で表示
-    let tr = false, arrange = 'vertical', theme = 'auto';
-    try {
-      tr = localStorage.getItem('kanade.transposed') === '1';
-      arrange = localStorage.getItem('kanade.arrange') || 'vertical';
-      theme = localStorage.getItem('kanade.theme') || 'auto';
-      if (localStorage.getItem('kanade.colorVoices') === '0') this.state.colorVoices = false;
-    } catch (e) { /* 使えない環境 */ }
-    // arrange = ページの並べ方：vertical（縦・Word と同じ）/ horizontal（横）/ spread（見開き）/ scroll（1段スクロール）
-    this.viewOpts = { part: null, transposed: tr, multiRest: true, rangeCheck: false, arrange };
-    this.theme = theme;
-    this.speed = 1;      // 再生の速さ（リボンの「再生」タブ）
+    // 環境設定（prefs.js）から始める。arrange = ページの並べ方：vertical（縦・Word と同じ）/ horizontal（横）/ spread（見開き）/ scroll（1段スクロール）
+    this.state.colorVoices = prefs.get('colorVoices');
+    this.state.dur = { type: prefs.get('durStart'), dots: 0 };
+    this.viewOpts = { part: null, transposed: prefs.get('transposed'), multiRest: prefs.get('multiRest'), rangeCheck: prefs.get('rangeCheck'), arrange: prefs.get('arrange') };
+    this.theme = prefs.get('theme');
+    this.speed = prefs.get('speedStart') / 100; // 再生の速さ（リボンの「再生」タブ）
     this.rampLoop = false; // ループのたびに少しずつ速くする（練習用）
     this.loop = null;    // ループ再生の範囲 { m1, m2 }
     this.transient = false; // まだ何も書いていない仮の楽譜（ホーム画面の後ろ）。編集すると保存されるようになる
@@ -83,26 +80,44 @@ export class App {
       onStatus: (st) => this.midiStatus(st),
       onPedal: (down) => this.synth.setSustain(down),
     });
-    try { this.synth.reverb = localStorage.getItem('kanade.reverb') || 'hall'; } catch (e) { /* 使えない環境 */ }
+    this.synth.reverb = prefs.get('reverb');
+    this.synth.useSamples = prefs.get('samples');
+    this.synth.volume = prefs.get('volume') / 100;
+    this.settings = new Settings(this);
+    prefs.on((ids) => this.applyPrefs(ids));
+    this.applyPrefs(['*']);
     this.player.onLoading = () => this.toast('ピアノの音を読み込んでいます…', 2500);
     if (this.midi.supported) this.midi.connect();
     else this.midiStatus({ ok: false, reason: 'unsupported', silent: true });
+    // 再生中：線を引いて、画面を楽譜についていかせる（環境設定の「再生とスクロール」）
     this.player.onTick = (pos) => {
-      const r = this.view.showPlayLine(pos.m, pos.t);
-      if (r && this.followPlay) this.view.ensureVisible(r.page, r.x, r.y + 6, 120);
+      this.playPos = pos;
+      if (prefs.get('playLine')) this.view.showPlayLine(pos.m, pos.t); else this.view.hideOverlay('play');
+      const mode = this.followPlay ? prefs.get('follow') : 'off';
+      const pause = prefs.get('followPause') * 1000;
+      if (mode !== 'off' && !(pause && performance.now() - (this.userScrollAt || 0) < pause)) this.view.followPlayback(pos.m, pos.t, mode);
     };
-    this.player.onStop = () => { this.view.hideOverlay('play'); this.updateUI(); };
+    this.player.onStop = () => {
+      this.view.hideOverlay('play');
+      if (this.playPos) this.lastStop = this.playPos.m;
+      if (prefs.get('stopBack') && this.playStartM != null) this.view.revealMeasure(this.playStartM);
+      this.view.followReset();
+      this.updateUI();
+    };
+    // 再生中に自分でスクロールしたら、少しのあいだ自動スクロールを止める
+    const userScroll = () => { if (this.player.playing) { this.userScrollAt = performance.now(); this.view.followReset(); } };
+    for (const ev of ['wheel', 'touchstart', 'pointerdown', 'keydown']) this.view.scroller.addEventListener(ev, userScroll, { passive: true });
     document.body.classList.toggle('color-voices', this.state.colorVoices);
 
     // 起動：Word と同じく、まずホーム画面（オプションで「前回の楽譜をすぐ開く」も選べる）。
     // 後ろには前回の楽譜を開いておく（なければ何も保存しない仮の楽譜）
     let opened = false, startLast = false;
     try {
-      startLast = localStorage.getItem('kanade.startLast') === '1';
+      startLast = prefs.get('startLast');
       const last = localStorage.getItem('kanade.last');
       if (last) { const doc = await storage.get(last); if (doc) { this.openDoc(doc); opened = true; } }
     } catch (e) { console.warn(e); }
-    if (!opened) this.newDoc(createScore({ insts: ['piano'], title: '無題', measures: 16 }), { transient: true });
+    if (!opened) this.newDoc(createScore({ insts: ['piano'], title: '無題', measures: prefs.get('newMeasures') }), { transient: true });
     const launched = 'launchQueue' in window && new URLSearchParams(location.search).has('file');
     if (!(startLast && opened) && !launched) this.home.show('launch');
     await document.fonts.load('20px Bravura').catch(() => {});
@@ -170,7 +185,7 @@ export class App {
   scheduleSave() {
     this.transient = false;
     this.pendingSave = true;
-    clearTimeout(this.saveTimer); this.saveTimer = setTimeout(() => { this.pendingSave = false; this.save(); }, 700);
+    clearTimeout(this.saveTimer); this.saveTimer = setTimeout(() => { this.pendingSave = false; this.save(); }, prefs.get('saveDelay') * 1000);
     this.updateSaveState();
     // 端末内には自動保存されるが、PC のファイルにはまだ書いていない印（タイトルの ●）
     if (this.fileHandle && !this.fileDirty) { this.fileDirty = true; this.updateTitle(); }
@@ -226,7 +241,7 @@ export class App {
     this.refreshOverlays();
     this.updateUI();
   }
-  afterZoom() { this.refreshOverlays(); this.updateUI(); }
+  afterZoom() { this.view.followReset(); this.refreshOverlays(); this.updateUI(); }
 
   refreshOverlays() {
     const st = this.state;
@@ -370,6 +385,7 @@ export class App {
   }
 
   toast(msg, ms = 1600) {
+    ms *= prefs.get('toastLen');
     const el = document.getElementById('toast');
     el.textContent = msg;
     el.classList.add('show');
@@ -484,6 +500,9 @@ export class App {
   }
 
   audition(pitches, dur = 0.45, partIndex = null) {
+    // 環境設定：入力したとき（入力モード）・選んだとき（選択モード）に鳴らすか、音の長さ
+    if (!prefs.get(this.state.mode === 'input' ? 'audition' : 'auditionSel')) return;
+    dur *= prefs.get('auditionLen');
     const part = this.score.parts[partIndex ?? (this.state.mode === 'input' ? this.state.caret.p : (this.selLoc()?.p ?? 0))] || this.score.parts[0];
     const inst = INST[part.inst] || {};
     this.synth.loadSamples(inst.sf);
@@ -1037,7 +1056,7 @@ export class App {
     if (k === 'Enter') {
       e.preventDefault();
       this.commitEditor(inp.value, false);
-      return te.kind === 'lyr' && !e.shiftKey ? this.editorMove(1) : this.closeEditor();
+      return te.kind === 'lyr' && !e.shiftKey && prefs.get('lyricEnter') ? this.editorMove(1) : this.closeEditor();
     }
     if (k === 'Escape') { e.preventDefault(); return this.closeEditor(); }
     if (te.kind === 'lyr' && (k === 'ArrowDown' || k === 'ArrowUp') && (e.ctrlKey || e.metaKey || e.altKey)) {
@@ -1115,7 +1134,7 @@ export class App {
   // ── 表示（スコア / パート譜・記譜音） ──
   setView(opts) {
     Object.assign(this.viewOpts, opts);
-    try { localStorage.setItem('kanade.transposed', this.viewOpts.transposed ? '1' : '0'); } catch (e) { /* 使えない環境 */ }
+    for (const k of ['transposed', 'multiRest', 'rangeCheck']) if (k in opts && prefs.get(k) !== !!opts[k]) prefs.set(k, !!opts[k]);
     const st = this.state;
     if (this.textEd) this.closeEditor();
     st.sel = null;
@@ -1234,9 +1253,14 @@ export class App {
     if (this.tools.rec.active) return this.tools.stopRec();
     if (this.player.playing) { this.player.stop(); this.updateUI(); return; }
     this.synth.ensure();
-    const from = this.loop ? this.loop.m1 : this.playFrom ?? this.focusMeasure();
+    const pf = prefs.get('playFrom');
+    const from = this.loop ? this.loop.m1 : this.playFrom ?? (pf === 'start' ? 0 : pf === 'last' ? Math.min(this.lastStop ?? 0, this.score.measures.length - 1) : this.focusMeasure());
     this.playFrom = null;
+    this.playStartM = from;
     this.followPlay = true;
+    this.userScrollAt = 0;
+    this.view.followReset();
+    this.player.visualDelay = prefs.get('playLineMs') / 1000;
     document.getElementById('btnPlay').classList.add('on');
     const pb = this.score.settings.playback || {};
     const onLoop = this.loop && this.rampLoop ? () => {
@@ -1267,7 +1291,8 @@ export class App {
   rewind() {
     if (this.player.playing) this.player.stop();
     this.playFrom = 0;
-    this.view.scroller.scrollTo({ top: 0, behavior: 'smooth' });
+    this.lastStop = 0;
+    this.view.scroller.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
     this.toast('先頭から再生します');
   }
 
@@ -1302,7 +1327,44 @@ export class App {
   }
   setReverb(name) {
     this.synth.setReverb(name);
-    try { localStorage.setItem('kanade.reverb', name); } catch (e) { /* 使えない環境 */ }
+    prefs.set('reverb', name);
+    this.updateUI();
+  }
+  // メトロノーム（楽譜の再生の設定）
+  toggleClick() {
+    const pb = this.score.settings.playback || (this.score.settings.playback = {});
+    this.edit('メトロノーム', () => { pb.click = !pb.click; });
+    this.toast(pb.click ? 'メトロノーム：オン' : 'メトロノーム：オフ');
+  }
+  toggleFollowScroll() {
+    const cur = prefs.get('follow');
+    if (cur === 'off') prefs.set('follow', this.followWas || 'page'); else { this.followWas = cur; prefs.set('follow', 'off'); }
+    this.toast(cur === 'off' ? '再生中の自動スクロール：オン' : '再生中の自動スクロール：オフ');
+  }
+
+  // ───────── 環境設定を画面に反映する（ids = 変わった設定。'*' は起動したとき） ─────────
+  applyPrefs(ids) {
+    const all = ids.includes('*');
+    const has = (...k) => all || k.some(x => ids.includes(x));
+    const b = document.body;
+    if (has('paper')) b.dataset.paper = prefs.get('paper');
+    if (has('statusbar', 'hints')) { b.classList.toggle('no-statusbar', !prefs.get('statusbar')); b.classList.toggle('no-hints', !prefs.get('hints')); }
+    if (has('colorVoices')) { this.state.colorVoices = prefs.get('colorVoices'); b.classList.toggle('color-voices', this.state.colorVoices); }
+    if (has('hover') && !prefs.get('hover')) this.view?.hover(null);
+    if (has('samples')) this.synth.useSamples = prefs.get('samples');
+    if (has('volume')) this.synth.setVolume?.(prefs.get('volume') / 100);
+    if (has('reverb') && !all && this.synth.reverb !== prefs.get('reverb')) this.synth.setReverb(prefs.get('reverb'));
+    if (has('qat', 'qatPos', 'qatLabels', 'tbSearch', 'tbUndo', 'tbPlay', 'tbTempo', 'tbMidi', 'tbFull', 'tbHelp', 'tbPrefs')) this.ribbon?.renderQat();
+    if (all) return; // ここから下は楽譜を開いたあと（設定を変えたとき）だけ
+    if (has('theme') && this.theme !== prefs.get('theme')) { this.theme = prefs.get('theme'); this.applyTheme(); }
+    if (has('arrange') && this.viewOpts.arrange !== prefs.get('arrange')) this.setArrange(prefs.get('arrange'));
+    const vo = {};
+    for (const k of ['transposed', 'multiRest', 'rangeCheck']) if (has(k) && this.viewOpts[k] !== prefs.get(k)) vo[k] = prefs.get(k);
+    if (Object.keys(vo).length) this.setView(vo);
+    if (has('zoomStart')) { this.view.resetZoom(); this.view.rescale(); this.afterZoom(); }
+    if (has('speedStart') && !this.player.playing) this.setSpeed(prefs.get('speedStart') / 100);
+    if (has('durStart') && this.state.mode !== 'input') this.state.dur = { type: prefs.get('durStart'), dots: 0 };
+    if (has('statusbar', 'ribbonStart')) this.view.onResize();
     this.updateUI();
   }
   // ───────── 全画面 ─────────
@@ -1407,7 +1469,7 @@ export class App {
   // ページの並べ方
   setArrange(mode) {
     this.viewOpts.arrange = mode;
-    try { localStorage.setItem('kanade.arrange', mode); } catch (e) { /* 使えない環境 */ }
+    if (prefs.get('arrange') !== mode) prefs.set('arrange', mode);
     document.getElementById('pages').dataset.arrange = mode;
     this.relayout();
     this.view.resetZoom(); this.view.rescale(); this.afterZoom();
@@ -1416,7 +1478,7 @@ export class App {
   }
   setTheme(v) {
     this.theme = v;
-    try { localStorage.setItem('kanade.theme', v); } catch (e) { /* 使えない環境 */ }
+    prefs.set('theme', v);
     this.applyTheme();
   }
   applyTheme() { if (this.theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = this.theme; }
@@ -1426,6 +1488,7 @@ export class App {
   bindTopbar() {
     const $ = (id) => document.getElementById(id);
     $('btnUndo').onclick = () => this.undo();
+    $('btnPrefs').onclick = () => this.settings.open();
     $('btnRedo').onclick = () => this.redo();
     $('btnPlay').onclick = () => this.togglePlay();
     $('btnRewind').onclick = () => this.rewind();
@@ -1572,7 +1635,7 @@ export class App {
       } else if (st.mode === 'select' && h) {
         // 選択中の音符の上で押したら、上下ドラッグで音高を変える
         const near = this.view.nearestEvent(h, 1.6);
-        if (near && st.sel?.kind === 'event' && near.id === st.sel.id && !near.g.rest && !this.pickMark(pt, h, e.pointerType)) {
+        if (near && st.sel?.kind === 'event' && near.id === st.sel.id && !near.g.rest && !this.pickMark(pt, h, e.pointerType) && (e.pointerType === 'mouse' || prefs.get('dragPitch'))) {
           drag.pitchDrag = { id: near.id, startPos: h.pos, applied: 0, noteIndex: st.sel.noteIndex };
           drag.lockScroll = true;
           if (e.pointerType === 'touch') this.touchHold = true;
@@ -1592,7 +1655,7 @@ export class App {
           const mk = this.pickMark(pt, h, e.pointerType);
           if (mk) this.markMenu(mk, { clientX: cx, clientY: cy });
           else this.contextMenu(h, { clientX: cx, clientY: cy });
-        }, 550);
+        }, prefs.get('longPress'));
       }
     });
 
@@ -1669,7 +1732,7 @@ export class App {
     pagesEl.addEventListener('dblclick', () => {
       const st = this.state;
       if (st.mode !== 'select' || !st.sel) return;
-      if (st.sel.kind === 'mark') this.editMark(); else this.setMode('input');
+      if (st.sel.kind === 'mark') this.editMark(); else if (prefs.get('dblInput')) this.setMode('input');
     });
     // 右クリック：その場で使えるメニュー
     pagesEl.addEventListener('contextmenu', (e) => {
@@ -1701,7 +1764,7 @@ export class App {
   // 指は大きいので当たりを広げるが、広げた分で当たったときは、すぐ近くに音符があれば音符を優先する。歌詞はいつも歌詞。
   markPad(ptype) {
     const sp = this.view.spPx || 10;
-    const px = ptype === 'touch' ? 14 : ptype === 'pen' ? 6 : 2;
+    const px = ptype === 'touch' ? prefs.get('touchPad') : ptype === 'pen' ? Math.max(2, prefs.get('touchPad') * 0.45) : 2;
     return Math.max(0.1, Math.min(2.5, px / sp));
   }
   pickMark(pt, h, ptype) {
@@ -2333,6 +2396,7 @@ export class App {
 
   staffRows() { return staffList(this.score); }
   get E() { return E; }
+  get prefs() { return prefs; }
   // 小節の挿入位置など（選択 or カーソルの小節）
   targetMeasure() { return this.focusMeasure(); }
   durTicks() { return dottedTicks(this.state.dur.type, this.state.dur.dots); }

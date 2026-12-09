@@ -117,7 +117,7 @@ export class Dialogs {
         <label class="field"><span>テンポ（4分音符 = ）</span><input id="nsBpm" type="number" inputmode="numeric" value="100" min="20" max="400"></label>
       </div>
       <div class="row">
-        <label class="field"><span>小節数</span><input id="nsMeasures" type="number" inputmode="numeric" value="32" min="1" max="999"></label>
+        <label class="field"><span>小節数</span><input id="nsMeasures" type="number" inputmode="numeric" value="${this.app.prefs.get('newMeasures')}" min="1" max="999"></label>
         <label class="field"><span>弱起（アウフタクト）</span><select id="nsPickup"><option value="0">なし</option><option value="${TPQ / 2}">8分音符1つ</option><option value="${TPQ}">4分音符1つ</option><option value="${TPQ * 2}">4分音符2つ</option><option value="${TPQ * 3}">4分音符3つ</option></select></label>
       </div>`;
     const bd = this.open({
@@ -382,7 +382,7 @@ export class Dialogs {
     const sel = a.state.sel;
     const m1 = sel?.kind === 'range' ? sel.m1 : a.targetMeasure();
     const m2 = sel?.kind === 'range' ? sel.m2 : m1;
-    if (!confirm(`第${m1 + 1}〜${m2 + 1}小節を、全パートから削除しますか？`)) return;
+    if (a.prefs.get('confirmDelete') && !confirm(`第${m1 + 1}〜${m2 + 1}小節を、全パートから削除しますか？`)) return;
     const ok = a.edit('小節の削除', () => { if (!E.deleteMeasures(a.score, m1, m2)) return false; });
     if (ok === false) return a.toast('全部の小節は削除できません');
     a.state.sel = null;
@@ -632,6 +632,7 @@ export class Dialogs {
         <p>・<b>入力モード</b>：1本指で入力（押した音がすぐ鳴る。すべらせると高さを変えられ、五線の外で離すと取り消し）、<b>2本指で移動</b>、<b>ピンチで拡大</b>、<b>2本指タップで元に戻す</b>。<br>
         ・<b>選択モード</b>：タップで選ぶ、<b>長押し</b>で右クリックと同じメニュー、選んだ音符を<b>上下になぞる</b>と高さが変わります。<br>
         ・<b>音部記号を途中で変える</b>：音符を長押し（右クリック）→「この音符から音部記号を変える…」で、その音符の前に小さい音部記号を置けます（ト音・ヘ音・ハ音・8va など）。音符を選んでから「記号」タブの音部記号を押しても同じ。小節を選んでいれば小節の頭から変わります。音部記号そのもの・調号・拍子・強弱・歌詞など何を選んでいても、音部記号のボタンはその場所に効きます（音部記号を選んでいればその記号を変える）。<br>
+        ・<b>環境設定</b>：上のバーの歯車（Ctrl+,）か、ホームの「環境設定」。表示・再生中の自動スクロール・音・入力・起動・上のバー（クイックアクセスツールバー）・ショートカットキーを、全部自分の好きなように変えられます。リボンのボタンや記号を右クリック（長押し）すると、クイックアクセスツールバーに追加できます。<br>
         ・<b>長押しメニュー</b>：選んだものごとに出ます。小節なら「この小節をコピー／複製／前後に1小節入れる／削除／音部記号・調号・拍子を一覧から変える／選ぶ範囲を広げる」など。音符や記号のメニューの一番下の「この小節のメニュー ▸」からも開けます。<br>
         ・<b>記号を選ぶ</b>：音部記号・調号・拍子記号・スタッカートなどの記号も、タップ（クリック）で選べます。ダブルタップで変更、長押し（右クリック）で「変更・削除・第1小節からこれにする」。<br>
         ・<b>範囲の選択</b>：小節を2つ続けてタップ、または「ホーム」タブの<b>範囲</b>を押してから終わりの音符・小節をタップ（Shift+クリックと同じ）。長押しメニューの「前に選んだ所からここまで選ぶ」でもできます。「<b>すべて選択</b>」も「ホーム」タブにあります。<br>

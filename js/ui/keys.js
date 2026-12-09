@@ -1,112 +1,149 @@
 // キーボードショートカット（iPad の Magic Keyboard / Smart Keyboard、PC 共通）
+// 1つ1つの操作（コマンド）に、初期のキーを決めておく。環境設定の「ショートカットキー」で自由に変えられる。
 // 音価の数字は Finale の Speedy Entry と同じ：5=4分、4=8分、6=2分、7=全 …
+import { prefs, comboFromEvent, canonCombo } from '../prefs.js';
+
 const DUR_KEYS = { 1: '64th', 2: '32nd', 3: '16th', 4: 'eighth', 5: 'quarter', 6: 'half', 7: 'whole' };
+const DUR_JA = { '64th': '64分音符', '32nd': '32分音符', '16th': '16分音符', eighth: '8分音符', quarter: '4分音符', half: '2分音符', whole: '全音符' };
+const STEP_JA = { C: 'ド', D: 'レ', E: 'ミ', F: 'ファ', G: 'ソ', A: 'ラ', B: 'シ' };
+
+// { id, ja, g（分類）, keys（初期のキー）, run(app, e) }
+export const KEY_CMDS = [
+  // ── ファイル・全体 ──
+  { id: 'newScore', g: 'ファイル', ja: '新しい楽譜', keys: ['Ctrl+N', 'Alt+N'], run: (a) => a.dialogs.newScore() },
+  { id: 'open', g: 'ファイル', ja: '開く', keys: ['Ctrl+O'], run: (a) => a.home.show('open') },
+  { id: 'save', g: 'ファイル', ja: '保存', keys: ['Ctrl+S'], run: (a) => a.saveToFile(false) },
+  { id: 'saveAs', g: 'ファイル', ja: '名前を付けて保存', keys: ['Ctrl+Shift+S'], run: (a) => a.saveToFile(true) },
+  { id: 'print', g: 'ファイル', ja: '印刷 / PDF', keys: ['Ctrl+P'], run: (a) => a.print() },
+  { id: 'exportXML', g: 'ファイル', ja: 'MusicXML に書き出す', keys: ['Ctrl+E'], run: (a) => a.exportXML() },
+  { id: 'homeScreen', g: 'ファイル', ja: 'ホーム画面', keys: [], run: (a) => a.home.show('backstage') },
+  { id: 'prefs', g: 'ファイル', ja: '環境設定', keys: ['Ctrl+,'], run: (a) => a.home.show('options') },
+  { id: 'search', g: '画面', ja: '操作や記号を検索', keys: ['Ctrl+K'], run: (a) => a.ribbon.openSearch() },
+  { id: 'help', g: '画面', ja: '使い方・ショートカット', keys: ['F1', '?'], run: (a) => a.dialogs.help() },
+  { id: 'ribbon', g: '画面', ja: 'リボンをたたむ / 広げる', keys: ['Ctrl+F1'], run: (a) => a.ribbon.setCollapsed(!document.body.classList.contains('rb-collapsed')) },
+  { id: 'palette', g: '画面', ja: '記号パレット', keys: ['F9'], run: (a) => a.ribbon.togglePanel() },
+  { id: 'piano', g: '画面', ja: '画面鍵盤の表示 / 非表示', keys: [], run: (a) => a.piano.toggle() },
+  { id: 'fullscreen', g: '画面', ja: '全画面', keys: ['F11'], run: (a) => a.toggleFullscreen() },
+  { id: 'zoomIn', g: '画面', ja: '拡大', keys: ['Ctrl+=', 'Ctrl+Plus', 'Ctrl+;'], run: (a) => a.view.setZoom(a.view.zoom * 1.15) },
+  { id: 'zoomOut', g: '画面', ja: '縮小', keys: ['Ctrl+-'], run: (a) => a.view.setZoom(a.view.zoom / 1.15) },
+  { id: 'zoomFit', g: '画面', ja: '画面に合わせる', keys: ['Ctrl+0'], run: (a) => a.zoomToFit() },
+  { id: 'goto', g: '画面', ja: '小節へ移動', keys: ['Ctrl+G', 'Ctrl+F'], run: (a) => a.gotoMeasure() },
+
+  // ── 編集 ──
+  { id: 'undo', g: '編集', ja: '元に戻す', keys: ['Ctrl+Z'], run: (a) => a.undo() },
+  { id: 'redo', g: '編集', ja: 'やり直し', keys: ['Ctrl+Y', 'Ctrl+Shift+Z'], run: (a) => a.redo() },
+  { id: 'cut', g: '編集', ja: '切り取り', keys: ['Ctrl+X'], run: (a) => a.copy(true) },
+  { id: 'copy', g: '編集', ja: 'コピー', keys: ['Ctrl+C'], run: (a) => a.copy(false) },
+  { id: 'paste', g: '編集', ja: '貼り付け', keys: ['Ctrl+V'], run: (a) => a.paste() },
+  { id: 'selectAll', g: '編集', ja: 'すべて選択', keys: ['Ctrl+A'], run: (a) => a.selectAll() },
+  { id: 'delete', g: '編集', ja: '削除（音符を休符に）', keys: ['Delete', 'Backspace'], run: (a) => a.deleteSel() },
+  { id: 'escape', g: '編集', ja: '選択を外す / 入力をやめる', keys: ['Escape'], run: (a) => a.escape() },
+  { id: 'repeat', g: '編集', ja: 'くり返し（選択中）/ 休符（入力中）', keys: ['R'], run: (a) => (a.state.mode === 'select' && a.state.sel ? a.repeatSelection() : a.enterRest()) },
+  { id: 'extendRight', g: '編集', ja: '選ぶ範囲を右へ広げる（線は始まりを右へ）', keys: ['Shift+ArrowRight'], run: (a) => extend(a, 1) },
+  { id: 'extendLeft', g: '編集', ja: '選ぶ範囲を左へ広げる（線は始まりを左へ）', keys: ['Shift+ArrowLeft'], run: (a) => extend(a, -1) },
+  { id: 'next', g: '編集', ja: '次へ（線は終わりを右へ）', keys: ['ArrowRight', 'Ctrl+ArrowRight'], run: (a) => (markSel(a) ? a.nudgeMark(1, 'end') : a.moveCaret(1)) },
+  { id: 'prev', g: '編集', ja: '前へ（線は終わりを左へ）', keys: ['ArrowLeft', 'Ctrl+ArrowLeft'], run: (a) => (markSel(a) ? a.nudgeMark(-1, 'end') : a.moveCaret(-1)) },
+  { id: 'enter', g: '編集', ja: '入力モード（記号を選んでいれば編集）', keys: ['Enter'], run: (a) => (markSel(a) ? a.editMark() : a.setMode('input')) },
+  { id: 'modeToggle', g: '編集', ja: '入力モード ⇔ 選択モード', keys: ['N'], run: (a) => a.setMode(a.state.mode === 'input' ? 'select' : 'input') },
+  { id: 'appendMeasures', g: '小節', ja: '末尾に小節を追加', keys: ['Ctrl+B'], run: (a) => a.dialogs.appendMeasures() },
+  { id: 'insertMeasure', g: '小節', ja: '選んだ小節の前に1小節入れる', keys: [], run: (a) => a.insertMeasureBefore() },
+  { id: 'wider', g: '小節', ja: '小節の幅を広げる', keys: ['}'], run: (a) => a.stretchMeasures(1.12) },
+  { id: 'narrower', g: '小節', ja: '小節の幅を狭める', keys: ['{'], run: (a) => a.stretchMeasures(1 / 1.12) },
+  { id: 'clefMenu', g: '小節', ja: '音部記号を変える…', keys: [], run: (a) => a.dialogs.clef() },
+  { id: 'keyMenu', g: '小節', ja: '調号を変える…', keys: [], run: (a) => a.dialogs.keySig() },
+  { id: 'timeMenu', g: '小節', ja: '拍子を変える…', keys: [], run: (a) => a.dialogs.timeSig() },
+
+  // ── 音符の入力 ──
+  ...['C', 'D', 'E', 'F', 'G', 'A', 'B'].map(s => ({ id: 'note' + s, g: '音符の入力', ja: `${STEP_JA[s]}（${s}）を入れる（Shift で和音に重ねる）`, keys: [s, 'Shift+' + s], run: (a, e) => a.enterPitch(a.pitchForLetter(s), { chord: !!e?.shiftKey }) })),
+  ...[1, 2, 3, 4, 5, 6, 7].map(n => ({ id: 'dur' + n, g: '音符の入力', ja: DUR_JA[DUR_KEYS[n]], keys: [String(n), 'Num' + n], run: (a) => a.setDuration(DUR_KEYS[n]) })),
+  { id: 'dot', g: '音符の入力', ja: '付点', keys: ['.'], run: (a) => a.toggleDot() },
+  { id: 'rest', g: '音符の入力', ja: '休符（選択中は休符にする）', keys: ['0'], run: (a) => (a.state.mode === 'input' ? a.enterRest() : a.deleteSel()) },
+  { id: 'tie', g: '音符の入力', ja: 'タイ', keys: ['T'], run: (a) => a.tie() },
+  { id: 'sharp', g: '音符の入力', ja: '半音上げる記号（♯ 側へ）', keys: ['Plus'], run: (a) => a.setAccidentalRelative(1) },
+  { id: 'flat', g: '音符の入力', ja: '半音下げる記号（♭ 側へ）', keys: ['-'], run: (a) => a.setAccidentalRelative(-1) },
+  { id: 'up', g: '音符の入力', ja: '半音上げる（何も選んでいなければ上の譜表へ）', keys: ['ArrowUp'], run: (a) => (a.state.mode === 'select' && !a.state.sel ? a.moveStaff(-1) : a.shiftPitch('semi', 1)) },
+  { id: 'down', g: '音符の入力', ja: '半音下げる（何も選んでいなければ下の譜表へ）', keys: ['ArrowDown'], run: (a) => (a.state.mode === 'select' && !a.state.sel ? a.moveStaff(1) : a.shiftPitch('semi', -1)) },
+  { id: 'staffUp', g: '音符の入力', ja: '上の譜表へ', keys: ['Shift+ArrowUp'], run: (a) => a.moveStaff(-1) },
+  { id: 'staffDown', g: '音符の入力', ja: '下の譜表へ', keys: ['Shift+ArrowDown'], run: (a) => a.moveStaff(1) },
+  { id: 'stepUp', g: '音符の入力', ja: '調の音で1つ上げる', keys: ['Alt+ArrowUp'], run: (a) => a.shiftPitch('step', 1) },
+  { id: 'stepDown', g: '音符の入力', ja: '調の音で1つ下げる', keys: ['Alt+ArrowDown'], run: (a) => a.shiftPitch('step', -1) },
+  { id: 'octUp', g: '音符の入力', ja: '1オクターブ上げる', keys: ['Ctrl+ArrowUp'], run: (a) => a.shiftPitch('octave', 1) },
+  { id: 'octDown', g: '音符の入力', ja: '1オクターブ下げる', keys: ['Ctrl+ArrowDown'], run: (a) => a.shiftPitch('octave', -1) },
+  ...[2, 3, 4, 5, 6, 7].map(n => ({ id: 'tuplet' + n, g: '音符の入力', ja: `${n}連符`, keys: ['Ctrl+' + n], run: (a) => a.makeTuplet(n) })),
+  { id: 'grace', g: '音符の入力', ja: '装飾音符モード', keys: [';'], run: (a) => a.toggleGrace() },
+  { id: 'chordMode', g: '音符の入力', ja: '和音モード', keys: [], run: (a) => a.toggleChord() },
+  ...[1, 2, 3, 4].map(v => ({ id: 'voice' + v, g: '音符の入力', ja: `声部${v}`, keys: ['Alt+' + v], run: (a) => a.setVoice(v - 1) })),
+  { id: 'flipStem', g: '音符の入力', ja: '符尾の向きを反転', keys: ['Shift+X'], run: (a) => a.flipStem() },
+
+  // ── 記号 ──
+  { id: 'stacc', g: '記号', ja: 'スタッカート', keys: ['Shift+S'], run: (a) => a.toggleArtic('stacc') },
+  { id: 'ten', g: '記号', ja: 'テヌート', keys: ['Shift+N'], run: (a) => a.toggleArtic('ten') },
+  { id: 'acc', g: '記号', ja: 'アクセント', keys: ['Shift+V'], run: (a) => a.toggleArtic('acc') },
+  { id: 'marc', g: '記号', ja: 'マルカート', keys: ['Shift+O'], run: (a) => a.toggleArtic('marc') },
+  { id: 'ferm', g: '記号', ja: 'フェルマータ', keys: ['Shift+U'], run: (a) => a.toggleArtic('ferm') },
+  { id: 'slur', g: '記号', ja: 'スラー', keys: ['S'], run: (a) => a.addSpan('slur') },
+  { id: 'cresc', g: '記号', ja: 'クレッシェンド', keys: ['<'], run: (a) => a.addSpan('cresc') },
+  { id: 'dim', g: '記号', ja: 'デクレッシェンド', keys: ['>'], run: (a) => a.addSpan('dim') },
+  { id: 'expr', g: '記号', ja: '強弱・表情記号', keys: ['X'], run: (a) => a.dialogs.marksMenu('expr', null) },
+  { id: 'lyrics', g: '記号', ja: '歌詞を入力', keys: ['L'], run: (a) => a.startLyrics() },
+  { id: 'chords', g: '記号', ja: 'コードネームを入力', keys: ['K'], run: (a) => a.startChords() },
+  { id: 'rehearsal', g: '記号', ja: '練習番号', keys: [], run: (a) => a.toggleRehearsal() },
+
+  // ── 再生 ──
+  { id: 'play', g: '再生', ja: '再生 / 停止', keys: ['Space'], run: (a) => a.togglePlay() },
+  { id: 'rewind', g: '再生', ja: '先頭へ', keys: ['Home'], run: (a) => a.rewind() },
+  { id: 'loop', g: '再生', ja: 'ループ再生', keys: [], run: (a) => a.toggleLoop() },
+  { id: 'metronome', g: '再生', ja: 'メトロノーム', keys: [], run: (a) => a.toggleClick() },
+  { id: 'slower', g: '再生', ja: '再生を遅く（5%）', keys: [], run: (a) => a.setSpeed(Math.max(0.4, Math.round((a.speed - 0.05) * 100) / 100)) },
+  { id: 'faster', g: '再生', ja: '再生を速く（5%）', keys: [], run: (a) => a.setSpeed(Math.min(1.5, Math.round((a.speed + 0.05) * 100) / 100)) },
+  { id: 'followToggle', g: '再生', ja: '自動スクロールのオン / オフ', keys: [], run: (a) => a.toggleFollowScroll() },
+];
+export const KEY_CMD = Object.fromEntries(KEY_CMDS.map(c => [c.id, c]));
+
+function markSel(a) { return a.state.mode === 'select' && a.state.sel?.kind === 'mark'; }
+function extend(a, dir) {
+  const sel = a.state.sel;
+  if (markSel(a)) return a.nudgeMark(dir, 'start');
+  if (a.state.mode === 'select' && sel?.kind === 'event') return a.extendSel(dir);
+  return a.moveCaret(dir);
+}
+
+// 今のキーの割り当て（環境設定で変えたものは、その操作の初期のキーと入れ替わる）
+export function keysOf(id, overrides = prefs.get('keys')) {
+  const o = overrides?.[id];
+  return (o || KEY_CMD[id]?.keys || []).map(canonCombo);
+}
+export function buildKeyMap(overrides = prefs.get('keys')) {
+  const map = new Map();
+  for (const c of KEY_CMDS) for (const k of keysOf(c.id, overrides)) if (!map.has(k)) map.set(k, c.id);
+  return map;
+}
+// その操作の、いちばん初めのキー（ボタンの説明に出す）
+export function keyLabelOf(id) { return keysOf(id)[0] || ''; }
 
 export function bindKeys(app) {
+  let map = buildKeyMap();
+  prefs.on((ids) => { if (ids.includes('keys')) map = buildKeyMap(); });
   window.addEventListener('keydown', (e) => {
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     if (document.querySelector('#modalRoot .backdrop')) { if (e.key === 'Escape') app.dialogs.close(); return; }
-    // ホーム画面を開いているあいだは、楽譜の操作はしない（Esc で楽譜に戻る・Alt+N / Ctrl+O だけ）
+    const combo = comboFromEvent(e);
+    if (!combo) return;
+    const id = map.get(combo);
+    // ホーム画面を開いているあいだは、楽譜の操作はしない（Esc で楽譜に戻る・新規・開く・環境設定だけ）
     if (app.home?.visible) {
       if (e.key === 'Escape') { e.preventDefault(); return app.home.hide(); }
-      if ((e.altKey && e.code === 'KeyN') || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n')) { e.preventDefault(); return app.dialogs.newScore(); }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); return app.openFileDialog(); }
+      if (id === 'newScore' || id === 'open' || id === 'prefs') { e.preventDefault(); return KEY_CMD[id].run(app, e); }
       return;
     }
     if (app.dialogs.menuEl && e.key === 'Escape') { e.preventDefault(); return app.dialogs.closeMenu(); }
-    if ((app.tools?.rec.active || app.live?.follow) && e.key !== ' ' && e.key !== 'Escape') return;
-    const mod = e.ctrlKey || e.metaKey;
-    const k = e.key;
-    const code = e.code;
-    const handled = () => { e.preventDefault(); e.stopPropagation(); };
-
-    if (mod) {
-      const lk = k.toLowerCase();
-      if (lk === 'z' && !e.shiftKey) { handled(); return app.undo(); }
-      if ((lk === 'z' && e.shiftKey) || lk === 'y') { handled(); return app.redo(); }
-      if (lk === 'c') { handled(); return app.copy(false); }
-      if (lk === 'x') { handled(); return app.copy(true); }
-      if (lk === 'v') { handled(); return app.paste(); }
-      if (lk === 'a') { handled(); return app.selectAll(); }
-      // PC は .kanade ファイルへ保存（iPad は端末内）。Shift 付きは「名前を付けて保存」
-      if (lk === 's') { handled(); return app.saveToFile(e.shiftKey); }
-      if (lk === 'o') { handled(); return app.home.show('open'); }
-      // Phase 4：検索（Word の Alt+Q / MuseScore の Ctrl+F に近い）と、小節へ移動
-      if (lk === 'k') { handled(); return app.ribbon.openSearch(); }
-      if (lk === 'g' || lk === 'f') { handled(); return app.gotoMeasure(); }
-      if (k === 'F1') { handled(); return app.ribbon.setCollapsed(!document.body.classList.contains('rb-collapsed')); }
-      // ブラウザのタブでは Ctrl+N は「新しいウィンドウ」に取られるので Alt+N も用意（下）
-      if (lk === 'n') { handled(); return app.dialogs.newScore(); }
-      if (lk === 'p') { handled(); return app.print(); }
-      if (lk === 'e') { handled(); return app.exportXML(); }
-      if (lk === 'b') { handled(); return app.dialogs.appendMeasures(); }
-      if (['2', '3', '4', '5', '6', '7'].includes(k)) { handled(); return app.makeTuplet(+k); }
-      if (k === 'ArrowUp') { handled(); return app.shiftPitch('octave', 1); }
-      if (k === 'ArrowDown') { handled(); return app.shiftPitch('octave', -1); }
-      if (k === 'ArrowRight' || k === 'ArrowLeft') { handled(); return app.moveCaret(k === 'ArrowRight' ? 1 : -1); }
-      if (k === '=' || k === '+' || k === ';') { handled(); return app.view.setZoom(app.view.zoom * 1.15); }
-      if (k === '-') { handled(); return app.view.setZoom(app.view.zoom / 1.15); }
-      if (k === '0') { handled(); return app.zoomToFit(); }
-      return;
-    }
-    if (e.altKey && code === 'KeyN') { handled(); return app.dialogs.newScore(); }
-    if (k === 'F1') { handled(); return app.dialogs.help(); }
-    if (k === 'F9') { handled(); return app.ribbon.togglePanel(); }
-    // MuseScore と同じ：{ } で小節の幅、Shift+X で符尾の向き
-    if (k === '{' || k === '}') { handled(); return app.stretchMeasures(k === '}' ? 1.12 : 1 / 1.12); }
-    if (e.shiftKey && !e.altKey && code === 'KeyX') { handled(); return app.flipStem(); }
-    if (e.altKey && /^Digit[1-4]$/.test(code)) { handled(); return app.setVoice(+code.slice(5) - 1); }
-    if (e.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) { handled(); return app.shiftPitch('step', k === 'ArrowUp' ? 1 : -1); }
-
-    // ── 記号（Phase 2）。アーティキュレーションは Shift+文字（MuseScore と同じ）、線は S・<・> ──
-    if (e.shiftKey && !e.altKey) {
-      const art = { KeyS: 'stacc', KeyN: 'ten', KeyV: 'acc', KeyO: 'marc', KeyU: 'ferm' }[code];
-      if (art) { handled(); return app.toggleArtic(art); }
-    }
-    if (!e.altKey && !e.shiftKey) {
-      if (code === 'KeyS') { handled(); return app.addSpan('slur'); }
-      if (code === 'KeyL') { handled(); return app.startLyrics(); }
-      if (code === 'KeyK') { handled(); return app.startChords(); }
-      if (code === 'KeyX') { handled(); return app.dialogs.marksMenu('expr', null); }
-    }
-    if (k === '<') { handled(); return app.addSpan('cresc'); }
-    if (k === '>') { handled(); return app.addSpan('dim'); }
-    if (k === ';') { handled(); return app.toggleGrace(); }
-    const sel = app.state.sel;
-    if (app.state.mode === 'select' && sel?.kind === 'mark') {
-      if (k === 'ArrowRight' || k === 'ArrowLeft') { handled(); return app.nudgeMark(k === 'ArrowRight' ? 1 : -1, e.shiftKey ? 'start' : 'end'); }
-      if (k === 'Enter') { handled(); return app.editMark(); }
-    }
-    if (app.state.mode === 'select' && sel?.kind === 'event' && e.shiftKey && (k === 'ArrowRight' || k === 'ArrowLeft')) { handled(); return app.extendSel(k === 'ArrowRight' ? 1 : -1); }
-
-    // 音名 A〜G（Shift で和音）
-    if (/^Key[A-G]$/.test(code) && !e.altKey) {
-      handled();
-      const step = code.slice(3);
-      const pitch = app.pitchForLetter(step);
-      return app.enterPitch(pitch, { chord: e.shiftKey });
-    }
-    if (/^Digit[1-7]$/.test(code) && !e.shiftKey) { handled(); return app.setDuration(DUR_KEYS[code.slice(5)]); }
-    if (/^Numpad[1-7]$/.test(code)) { handled(); return app.setDuration(DUR_KEYS[code.slice(6)]); }
-    switch (k) {
-      case 'n': case 'N': handled(); return app.setMode(app.state.mode === 'input' ? 'select' : 'input');
-      case 'Escape': handled(); return app.escape();
-      case '.': handled(); return app.toggleDot();
-      case '0': handled(); return app.state.mode === 'input' ? app.enterRest() : app.deleteSel();
-      // R：入力モードでは休符、選択モードでは「くり返し」（MuseScore と同じ）
-      case 'r': case 'R': handled(); return app.state.mode === 'select' && app.state.sel ? app.repeatSelection() : app.enterRest();
-      case 't': case 'T': handled(); return app.tie();
-      case '+': handled(); return app.setAccidentalRelative(1);
-      case '-': handled(); return app.setAccidentalRelative(-1);
-      case 'ArrowUp': handled(); return app.state.mode === 'select' && !app.state.sel ? app.moveStaff(-1) : (e.shiftKey ? app.moveStaff(-1) : app.shiftPitch('semi', 1));
-      case 'ArrowDown': handled(); return app.state.mode === 'select' && !app.state.sel ? app.moveStaff(1) : (e.shiftKey ? app.moveStaff(1) : app.shiftPitch('semi', -1));
-      case 'ArrowRight': handled(); return app.moveCaret(1);
-      case 'ArrowLeft': handled(); return app.moveCaret(-1);
-      case 'Backspace': case 'Delete': handled(); return app.deleteSel();
-      case ' ': handled(); return app.togglePlay();
-      case 'Enter': handled(); return app.setMode('input');
-      case '?': handled(); return app.dialogs.help();
-    }
+    // 録音中・演奏についてくる中は、再生 / 停止 と Esc だけ
+    if ((app.tools?.rec.active || app.live?.follow) && id !== 'play' && id !== 'escape') return;
+    if (!id) return;
+    e.preventDefault(); e.stopPropagation();
+    app.synth?.ensure?.();
+    KEY_CMD[id].run(app, e);
+    app.ribbon?.update();
   });
 }
