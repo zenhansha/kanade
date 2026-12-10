@@ -242,6 +242,7 @@ export class App {
     // 選んでいた記号が変更でなくなったら、選択を外す（消えた記号を選んだままにしない）
     const s = this.state.sel;
     if (s?.kind === 'mark') { const mk = this.L.marks.find(x => x.key === s.key); if (mk) s.ref = mk.ref; else this.state.sel = null; }
+    if (s?.kind === 'lasso') { const b = B.validateBlock(this.score, s.block, this.L.attrs); if (b) s.block = b; else this.state.sel = null; }
     this.refreshOverlays();
     this.updateUI();
   }
@@ -306,8 +307,8 @@ export class App {
         parts.push(`選択：${part?.name || ''} 第${f.m + 1}小節 · ${desc} · ${TYPE_JA[f.ev.type]}${f.ev.dots ? '（付点）' : ''}`);
       }
     } else if (st.sel?.kind === 'lasso') {
-      const n = this.lasso.ids().filter(id => !E.findEvent(this.score, id)?.ev.rest).length;
-      parts.push(this.lasso.placing ? '置きたい所をタップしてください（Esc でやめる）' : `選択：投げ縄（音符 ${n} 個）· 「移動」「複製」を押したままドラッグすると、離した所へ`);
+      parts.push(this.lasso.placing ? '置きたい所をタップしてください（Esc でやめる）' : this.lasso.addNext ? '足したいものを囲んでください（今の選択に足します）'
+        : `選択：投げ縄（${this.lasso.summary()}）· 選んだものをつかんで引っぱるか、「移動」「複製」を押したままドラッグすると、離した所へ`);
     } else if (st.sel?.kind === 'mark') {
       const isSpan = st.sel.ref.type === 'span', fine = matchMedia('(pointer: fine)').matches, ty = st.sel.ref.type;
       // マウス・キーボードと指で、言い方を変える（どちらでも全部できる）
@@ -355,7 +356,8 @@ export class App {
       // 投げ縄：いちばん上の段の、いちばん早い所
       const st0 = [...s.block.streams].sort((x, y) => this.rowOf(x.p, x.s) - this.rowOf(y.p, y.s) || x.a - y.a)[0];
       const loc = absToLoc(this.L.attrs, B.blockStart(s.block));
-      return { p: st0.p, s: st0.s, m: Math.min(loc.m, this.score.measures.length - 1), v: st0.v, t: loc.t };
+      const r0 = this.lasso.firstRow(s.block), row = st0 || this.L.rows[r0 ?? 0];
+      return { p: row.p, s: row.s, m: Math.min(loc.m, this.score.measures.length - 1), v: st0?.v || 0, t: loc.t };
     }
     if (s.kind === 'mark') {
       const r = s.ref;
@@ -1250,6 +1252,7 @@ export class App {
     if (this.tools.rec.active) return this.tools.stopRec();
     if (st.mode === 'input') this.setMode('select');
     else if (this.lasso.placing) this.lasso.cancelPlace();
+    else if (this.lasso.addNext) { this.lasso.addNext = false; this.refreshOverlays(); this.updateUI(); }
     else if (!st.sel && this.lasso.on) this.lasso.toggle(false);
     else { st.sel = null; st.extend = false; this.refreshOverlays(); this.updateUI(); }
   }
@@ -1693,6 +1696,8 @@ export class App {
       this.view.ghostLift = e.pointerType === 'touch'; // 指で隠れないように、音名を高い位置に出す
       // 投げ縄：置く所を待っている → 離した所へ / 投げ縄の道具 → なぞって囲む（動かさなければふつうのタップ）
       if (st.mode === 'select' && this.lasso.placing) { drag.place = true; return; }
+      // 投げ縄で選んだものをつかんだ：そのまま引っぱると移動（動かさずに離したら、ふつうのタップ）
+      if (st.mode === 'select' && this.lasso.grabAt(e, (ev) => { const p2 = this.view.locate(ev.clientX, ev.clientY); this.tapSelect(this.view.hit(p2) || h, ev, p2); })) { drag = null; return; }
       if (st.mode === 'select' && this.lasso.on && e.button === 0) {
         drag.lasso = true;
         this.lasso.begin(e);
@@ -1729,7 +1734,8 @@ export class App {
           if (drag !== d0 || d0.moved) return;
           d0.longPressed = true;
           const mk = this.pickMark(pt, h, e.pointerType);
-          if (mk) this.markMenu(mk, { clientX: cx, clientY: cy });
+          if (this.lasso.overSel(cx, cy)) this.lassoMenu({ clientX: cx, clientY: cy });
+          else if (mk) this.markMenu(mk, { clientX: cx, clientY: cy });
           else this.contextMenu(h, { clientX: cx, clientY: cy });
         }, prefs.get('longPress'));
       }
@@ -1745,6 +1751,7 @@ export class App {
         const pt = this.view.locate(e.clientX, e.clientY);
         const h = this.view.hit(pt);
         if (st.mode === 'input') { this.view.hover(null); pagesEl.style.cursor = ''; this.updateGhost(h); }
+        else if (this.lasso.overSel(e.clientX, e.clientY)) { this.view.hover(null); pagesEl.style.cursor = 'move'; }
         else this.hoverAt(h, pt);
         return;
       }
@@ -1820,6 +1827,7 @@ export class App {
       e.preventDefault();
       const pt = this.view.locate(e.clientX, e.clientY);
       const h = this.view.hit(pt);
+      if (this.lasso.overSel(e.clientX, e.clientY)) return this.lassoMenu(e);
       const mk = this.pickMark(pt, h, 'mouse');
       if (mk) return this.markMenu(mk, e);
       if (h) this.contextMenu(h, e);
@@ -2007,6 +2015,32 @@ export class App {
       { label: 'すべて選択', kbd: 'Ctrl+A', run: () => this.selectAll() },
       { label: '範囲を広げる（次にタップした所まで）', run: () => this.startExtend() },
       { label: this.lasso.on ? '投げ縄をやめる' : '投げ縄で囲んで選ぶ', kbd: 'Shift+L', run: () => this.lasso.toggle() }];
+  }
+  // 投げ縄で選んだもののメニュー（長押し・右クリック）
+  lassoMenu(e) {
+    const s = this.state.sel;
+    if (s?.kind !== 'lasso') return;
+    const pt = { x: e.clientX, y: e.clientY };
+    const sub = (fn) => () => this.dialogs.menu(pt, fn());
+    const L = this.lasso;
+    this.dialogs.menu(pt, [
+      { head: `投げ縄で選んだもの（${L.summary()}）` },
+      { label: '移動（置きたい所をタップ）', run: () => L.startPlace('move') },
+      { label: '複製（置きたい所をタップ）', run: () => L.startPlace('dup') },
+      '-',
+      { label: 'コピー', kbd: 'Ctrl+C', run: () => L.copy(false) },
+      { label: '切り取り', kbd: 'Ctrl+X', run: () => L.copy(true) },
+      ...(this.clip ? [{ label: 'ここに貼り付け（選んだ所の頭から）', kbd: 'Ctrl+V', run: () => this.paste() }] : []),
+      { label: '消す（音符は休符に、記号は取る）', kbd: 'Delete', run: () => L.clear() },
+      '-',
+      { label: '音の高さを変える', kbd: '▸', run: sub(() => this.pitchItems()) },
+      { label: '記号を付ける', kbd: '▸', run: sub(() => this.markItems(pt, s)) },
+      { label: 'ここから再生', run: () => { if (this.player.playing) this.player.stop(); this.playFrom = this.selLoc()?.m ?? 0; this.togglePlay(); } },
+      '-',
+      { label: '囲んで足す', kbd: 'Shift+囲む', run: () => L.toggleAdd() },
+      { label: '選ぶのをやめる', kbd: 'Esc', run: () => { this.state.sel = null; this.refreshOverlays(); this.updateUI(); } },
+      { label: L.on ? '投げ縄をやめる' : '投げ縄で囲んで選ぶ', kbd: 'Shift+L', run: () => L.toggle() },
+    ]);
   }
   // 小節を選んでいるときのメニュー
   rangeItems(pt, sel) {

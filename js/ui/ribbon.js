@@ -104,7 +104,7 @@ export function buildTabs(app) {
         { id: 'copy', ja: 'コピー', title: 'コピー（Ctrl+C）', icon: I.copy, size: 'sm', run: () => a.copy(false) },
         { id: 'paste', ja: '貼り付け', title: '貼り付け（Ctrl+V）', icon: I.paste, size: 'sm', run: () => a.paste(), dis: () => !a.clip },
         { id: 'selAll', ja: 'すべて選択', title: 'すべて選択（Ctrl+A）', icon: I.selall, size: 'sm', run: () => a.selectAll() },
-        { id: 'lasso', ja: '投げ縄', title: '投げ縄：音符をぐるっと囲んで選ぶ → 出てくるボタンで移動・複製・切り取り・コピー（Shift+L）', icon: I.lasso, size: 'sm', run: () => a.lasso.toggle(), on: () => a.lasso.on },
+        { id: 'lasso', ja: '投げ縄', title: '投げ縄：音符・記号・小節など、囲んだものを全部選ぶ → つかんで引っぱるか、出てくるボタンで移動・複製・切り取り・コピー（Shift+L）', icon: I.lasso, size: 'sm', run: () => a.lasso.toggle(), on: () => a.lasso.on },
         { id: 'extend', ja: '範囲', title: '範囲を選ぶ：今の選択から、次にタップした音符・小節まで（Shift+クリックと同じ）', icon: I.range, size: 'sm', run: () => a.startExtend(), on: () => !!st().extend },
         { id: 'piano', ja: '鍵盤', title: '画面鍵盤の表示／非表示', icon: I.piano, size: 'sm', run: () => a.piano.toggle(), on: () => !a.piano.el.hidden },
       ] },

@@ -1244,6 +1244,101 @@ test('投げ縄のかたまり：選んだ音符を読み出して、別の所�
   eq(ex.measures.length, 5);
 });
 
+test('投げ縄で何でも：強弱・スラーは音符についていく / 記号・テンポ・音部記号・調号・歌詞・小節まるごと', () => {
+  const mk = () => {
+    const sc = createScore({ insts: ['piano'], measures: 6 });
+    const items = [];
+    for (let i = 0; i < 8; i++) items.push({ start: i * TPQ, end: (i + 1) * TPQ, pitches: [{ step: ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'][i], alter: 0, octave: 4 }] });
+    S.writeStream(sc, 0, 0, 0, items);
+    K.addDir(sc, 0, 0, 0, { t: TPQ, k: 'dyn', v: 'p' });
+    K.addSpan(sc, 0, 0, 0, { m: 0, t: TPQ }, { m: 0, t: 2 * TPQ }, 'slur');
+    K.addSpan(sc, 0, 0, 0, { m: 0, t: 0 }, { m: 1, t: 0 }, 'cresc'); // はみ出す線（選んだ範囲の外から始まる）
+    return sc;
+  };
+  const sc = mk();
+  const v0 = sc.parts[0].staves[0].measures[0].voices[0];
+  // 2〜3拍目の音符：その中の p とスラーは付いてくる。外から始まる松葉は付かない
+  const block = B.makeBlock(sc, { ids: [v0[1].id, v0[2].id] });
+  eq(block.marks.map(r => r.type + (r.type === 'span' ? ':' + sc.parts[0].staves[0].measures[0].spans[r.idx].k : '')).sort(), ['dir', 'span:slur']);
+  const mv = JSON.parse(JSON.stringify(sc));
+  const nb = B.moveBlock(mv, block, 8 * TPQ + TPQ); // 第3小節の2拍目へ
+  const m0 = mv.parts[0].staves[0].measures[0], m2 = mv.parts[0].staves[0].measures[2];
+  eq(desc(m2.voices[0]), 'r:quarter D4:quarter E4:quarter r:quarter');
+  eq((m0.dirs || []).length, 0, '元の p はなくなる');
+  eq(m2.dirs.map(d => d.v + '@' + d.t / TPQ), ['p@1']);
+  eq(m0.spans.map(x => x.k), ['cresc'], '松葉は元のまま');
+  eq(m2.spans.map(x => [x.k, x.t / TPQ, x.dm, x.t2 / TPQ]), [['slur', 1, 0, 2]]);
+  eq(nb.marks.length, 2, '動かした所の記号も選んだまま');
+  eq(B.blockIds(mv, nb).length, 2);
+
+  // 記号だけ（音符なし）：テンポ・練習番号は小節ごとずれる。強弱は拍ごと
+  const s2 = mk();
+  s2.measures[1].tempo = { bpm: 140 };
+  s2.measures[1].reh = {};
+  const b2 = B.makeBlock(s2, { marks: [{ type: 'meas', m: 1, what: 'tempo' }, { type: 'meas', m: 1, what: 'reh' }, { type: 'dir', p: 0, s: 0, m: 0, idx: 0 }] });
+  eq(b2.streams.length, 0);
+  eq(b2.marks.length, 3);
+  B.moveBlock(s2, b2, 3 * 4 * TPQ + TPQ); // p（第1小節2拍目）→ 第4小節2拍目、テンポは第2→第5小節
+  eq(!!s2.measures[1].tempo, false);
+  eq(s2.measures[4].tempo.bpm, 140);
+  eq(!!s2.measures[4].reh, true);
+  eq(s2.parts[0].staves[0].measures[3].dirs.map(d => d.v + '@' + d.t / TPQ), ['p@1']);
+
+  // 音部記号・調号を動かす / 消す
+  const s3 = mk();
+  E.setClef(s3, 0, 0, 2, 'bass');
+  E.setKey(s3, 2, 2);
+  const b3 = B.makeBlock(s3, { marks: [{ type: 'attr', what: 'clef', p: 0, s: 0, m: 2 }, { type: 'attr', what: 'key', m: 2 }] });
+  eq(b3.marks.length, 2);
+  B.moveBlock(s3, b3, 4 * 4 * TPQ);
+  eq(clefAtTick(s3.parts[0].staves[0], 2, 0), 'treble');
+  eq(clefAtTick(s3.parts[0].staves[0], 4, 0), 'bass');
+  eq(measureAttrs(s3)[2].fifths, 0);
+  eq(measureAttrs(s3)[4].fifths, 2);
+  // 曲の最初の音部記号は選べない
+  eq(B.makeBlock(s3, { marks: [{ type: 'attr', what: 'clef', p: 0, s: 0, m: 0 }] }), null);
+
+  // 歌詞だけを選んで、別の音符へ
+  const s4 = mk();
+  const w = s4.parts[0].staves[0].measures[0].voices[0];
+  K.setLyric(s4, w[0].id, 0, 'ら');
+  const b4 = B.makeBlock(s4, { marks: [{ type: 'lyr', id: w[0].id, verse: 0 }] });
+  B.moveBlock(s4, b4, 2 * TPQ);
+  eq(w[0].lyr, undefined);
+  eq(w[2].lyr[0].t, 'ら');
+  // 音符と一緒に選んだ歌詞は、音符についていく（別に持たない）
+  eq(B.makeBlock(s4, { ids: [w[2].id], marks: [{ type: 'lyr', id: w[2].id, verse: 0 }] }).marks.length, 0);
+
+  // 小節まるごと：休符も、2つ目の声部も
+  const s5 = mk();
+  S.writeStream(s5, 0, 0, 1, [{ start: 0, end: 2 * TPQ, pitches: [{ step: 'G', alter: 0, octave: 3 }] }]);
+  const b5 = B.makeBlock(s5, { measures: [{ p: 0, s: 0, m: 0 }] });
+  eq(b5.streams.map(x => [x.v, x.a, x.b / TPQ]), [[0, 0, 4], [1, 0, 4]]);
+  eq(b5.marks.length, 2, 'その小節の p とスラー（次の小節で終わる松葉は入らない）');
+});
+
+test('投げ縄で何でも：消すと記号も取れる（拍子記号も）、足すと1つにまとまる', () => {
+  const sc = createScore({ insts: ['piano'], measures: 4 });
+  S.writeStream(sc, 0, 0, 0, [{ start: 0, end: TPQ, pitches: [{ step: 'C', alter: 0, octave: 4 }] }, { start: 5 * TPQ, end: 6 * TPQ, pitches: [{ step: 'E', alter: 0, octave: 4 }] }]);
+  E.setTime(sc, 2, { beats: 3, beatType: 4 });
+  K.addDir(sc, 0, 0, 1, { t: 0, k: 'text', text: 'dolce', pos: 'above' });
+  const b = B.makeBlock(sc, { marks: [{ type: 'attr', what: 'time', m: 2 }, { type: 'dir', p: 0, s: 0, m: 1, idx: 0 }] });
+  eq(b.marks.length, 2);
+  B.clearBlock(sc, b);
+  eq(!!sc.measures[2].time, false);
+  eq((sc.parts[0].staves[0].measures[1].dirs || []).length, 0);
+  // 足す
+  const v = sc.parts[0].staves[0];
+  const b1 = B.makeBlock(sc, { ids: [v.measures[0].voices[0][0].id] });
+  const e2 = v.measures[1].voices[0].find(e => !e.rest);
+  const u = B.unionBlock(sc, b1, B.makeBlock(sc, { ids: [e2.id] }));
+  eq(u.streams.length, 1);
+  eq([u.streams[0].a, u.streams[0].b / TPQ], [0, 6]);
+  // 取り消しのあと、なくなった記号は選択から外れる
+  const gone = B.validateBlock(sc, { streams: [], marks: [{ type: 'dir', p: 0, s: 0, m: 1, idx: 0, at: 4 * TPQ }] });
+  eq(gone, null);
+});
+
 for (const [name, fn] of tests) {
   try { await fn(); pass++; console.log("  ✔", name); }
   catch (e) { fail++; console.log('  ✘', name, '\n   ', e.message); }
