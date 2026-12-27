@@ -2,7 +2,7 @@
 import { INSTRUMENTS, INST, TEMPLATES, createScore, createPart, fillMeasures, measureAttrs, clefAtTick } from '../core/score.js';
 import * as E from '../core/edit.js';
 import { keyNameJa, CLEFS, TPQ, TYPE_TICKS, beatTicks } from '../core/music.js';
-import { ARTICS, DYNAMICS, DYN_ORDER, TEXT_PRESETS, SPANS, JUMPS, articGlyph } from '../core/marks.js';
+import { ARTICS, DYNAMICS, DYN_ORDER, TEXT_PRESETS, SPANS, JUMPS, articGlyph, putEnding } from '../core/marks.js';
 import { SMUFL } from '../smufl.js';
 const G = SMUFL.glyphs;
 
@@ -478,17 +478,21 @@ export class Dialogs {
       },
       buttons: [{ label: 'キャンセル' }, { label: 'OK', cls: 'primary', onClick: (bd) => {
         const q = (id) => bd.querySelector(id);
+        let added = null;
         a.edit('反復記号', () => {
           const x = a.score.measures[m];
           const set = (k, v) => { if (v) x[k] = v; else delete x[k]; };
           set('repeatStart', q('#rpS').checked);
           set('repeatEnd', q('#rpE').checked ? { times: +q('#rpT').value } : null);
           const nums = q('#rpN').value;
-          set('ending', nums ? { nums: nums.split(',').map(Number), len: Math.max(1, Math.min(32, +q('#rpL').value || 1)) } : null);
+          if (nums) {
+            added = putEnding(a.score, m, nums.split(',').map(Number), Math.max(1, Math.min(32, +q('#rpL').value || 1)));
+          } else delete x.ending;
           set('segno', q('#rpSeg').checked); set('coda', q('#rpCoda').checked);
           set('toCoda', q('#rpTo').checked); set('fine', q('#rpFine').checked);
           set('jump', q('#rpJ').value || null);
         });
+        if (added != null) a.toast(`第${added + 1}小節の終わりに :| も付けました（1番カッコの終わりで、くり返しの始まりへ戻ります）`, 3200);
       } }],
     });
   }

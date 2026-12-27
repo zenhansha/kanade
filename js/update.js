@@ -7,14 +7,21 @@ export async function latestVersion() {
   try {
     const res = await fetch('js/version.js?t=' + Date.now(), { cache: 'no-store' });
     if (!res.ok) return null;
-    const m = (await res.text()).match(/VERSION\s*=\s*(\d+)/);
-    return m ? +m[1] : null;
+    return readVersion(await res.text());
   } catch (e) {
     return null;
   }
 }
 
-export const isNewer = (v) => v != null && v > VERSION;
+// version.js の中身から版を読む（'17.1.0' の形）
+export function readVersion(text) { return text.match(/VERSION\s*=\s*'(\d+(?:\.\d+)*)'/)?.[1] || null; }
+// 版の新しさを比べる（左の数から順に。a が新しければ正の数）
+export function compareVersions(a, b) {
+  const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  return 0;
+}
+export const isNewer = (v) => v != null && compareVersions(v, VERSION) > 0;
 
 // 古いアプリ本体のキャッシュを捨てて、Service Worker も新しくしてから読み込み直す（音源のキャッシュは残す）
 export async function reloadFresh() {

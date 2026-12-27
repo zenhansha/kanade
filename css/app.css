@@ -118,7 +118,7 @@ body.color-voices svg.page .v2 { fill: var(--v2); stroke: var(--v2); }
 body.color-voices svg.page .v3 { fill: var(--v3); stroke: var(--v3); }
 svg.page .hov, svg.page .hov * { fill: #6a86d8 !important; stroke: #6a86d8 !important; }
 svg.page .sel, svg.page .sel * { fill: var(--accent) !important; stroke: var(--accent) !important; }
-svg.page .sel-note { fill: var(--input) !important; }
+svg.page .sel-note, svg.page .sel .sel-note { fill: var(--input) !important; stroke: none !important; }
 svg.page .sel .hair, svg.page .sel .ending, svg.page .hov .hair, svg.page .hov .ending { fill: none !important; }
 svg.page .playing, svg.page .playing * { fill: #e8590c !important; stroke: #e8590c !important; }
 
@@ -176,7 +176,42 @@ svg.page .next text { stroke: none !important; }
 .voices { display: flex; gap: 3px; }
 
 /* ── 画面鍵盤 ── */
-#piano { flex: none; height: 200px; background: var(--chrome); border-top: 1px solid var(--line); display: flex; flex-direction: column; padding: 6px 6px calc(6px + var(--safe-b)); gap: 6px; touch-action: none; }
+#piano { flex: none; height: 200px; background: var(--chrome); border-top: 1px solid var(--line); display: flex; padding: 6px 6px calc(6px + var(--safe-b)); gap: 6px; touch-action: none; position: relative; }
+.pk-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+/* 和音の箱：今の和音の音を縦に積む。幅はいつも同じ（音を入れるたびに鍵盤がずれないように） */
+.pk-chord { flex: none; width: 104px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; touch-action: pan-y; }
+.pk-chord button:first-child { margin-top: auto; }
+.pk-chord button { flex: 1 1 0; min-height: 26px; max-height: 58px; border: 1.5px solid var(--line); background: var(--chrome-2); border-radius: 8px; cursor: pointer; padding: 0 9px; display: flex; align-items: center; justify-content: space-between; gap: 4px; overflow: hidden; }
+.pk-chord button b { font-size: 17px; white-space: nowrap; }
+.pk-chord button small { font-size: 12px; color: var(--muted); }
+.pk-chord button.drum b { font-size: 12px; white-space: normal; text-align: left; line-height: 1.15; }
+.pk-chord button.soft { border-color: var(--input); }
+.pk-chord button.on { background: var(--input); border-color: var(--input); color: #fff; }
+.pk-chord button.on small { color: #fff; opacity: .85; }
+.pk-chord.many button { min-height: 22px; }
+.pk-chord.many button b { font-size: 14px; }
+.pk-none { flex: 1; border: 1.5px dashed var(--line); border-radius: 8px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 11px; line-height: 1.6; color: var(--muted); }
+/* 選んだ音への操作：鍵盤のすぐ上に浮かぶ帯 */
+.pk-ops { position: absolute; left: 6px; right: 6px; bottom: calc(100% + 6px); z-index: 30; display: flex; flex-wrap: wrap; align-items: stretch; gap: 4px; padding: 6px; background: var(--chrome); border: 1.5px solid var(--input); border-radius: 12px; box-shadow: var(--shadow); width: fit-content; max-width: calc(100% - 12px); }
+.pk-ops[hidden], .pk-ops button[hidden] { display: none; }
+.pk-who { display: flex; flex-direction: column; justify-content: center; padding: 0 10px 0 6px; min-width: 92px; }
+.pk-who b { color: var(--input); font-size: 15px; }
+.pk-who span { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.pk-ops i { width: 1px; background: var(--line); margin: 4px 1px; }
+.pk-ops button { min-width: 50px; height: 50px; padding: 4px 6px; border: 1px solid var(--line); background: var(--chrome-2); border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+.pk-ops button b { font-size: 18px; line-height: 24px; }
+.pk-ops button span { font-size: 10.5px; line-height: 1.2; white-space: nowrap; }
+.pk-ops button.danger { color: #c92a2a; border-color: #f0b6b6; }
+:root[data-theme="dark"] .pk-ops button.danger { color: #ff8787; border-color: #6d3b3b; }
+@media (hover: hover) { .pk-chord button:not(.on):hover, .pk-ops button:hover { border-color: var(--accent); } }
+@media (max-width: 620px) {
+  .pk-chord { width: 66px; } .pk-chord button { padding: 0 6px; } .pk-chord button small { display: none; } .pk-none { font-size: 9.5px; }
+  .pk-ops { flex-wrap: nowrap; overflow-x: auto; touch-action: pan-x; } .pk-ops > * { flex: none; }
+}
+/* 鍵盤の印：和音に入っている鍵・選んだ鍵 */
+.pk-w.in::after, .pk-b.in::after { content: ''; position: absolute; left: 50%; bottom: 24px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--accent); }
+.pk-b.in::after { bottom: 8px; }
+.pk-w.pick::after, .pk-b.pick::after { background: var(--input); }
 .pk-bar { flex: none; display: flex; gap: 4px; height: 42px; }
 .pk-bar button { width: 46px; flex: none; border: 1px solid var(--line); background: var(--chrome-2); border-radius: 8px; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; }
 .pk-bar button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }

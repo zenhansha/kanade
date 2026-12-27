@@ -335,11 +335,13 @@ export function prevEvent(score, f) {
   return { ...f, m: f.m - 1, ev: last.ev, i: last.i, t: last.start };
 }
 
+// 高さを変えても残すもの（符頭の形・運指・弦など。臨時記号を必ず書く印だけは、高さが変わったら外す）
+const moved = (n) => { const { acc, ...rest } = extra(n); return rest; };
 // 選んだ音符（和音なら noteIndex の音、null なら全部）の音高を変える
 export function mapPitches(score, id, fn, noteIndex = null) {
   const f = findEvent(score, id);
   if (!f || f.ev.rest) return false;
-  f.ev.notes = f.ev.notes.map((n, i) => (noteIndex === null || i === noteIndex ? { ...fn(n), tie: n.tie, ...(n.str ? { str: n.str } : {}) } : n));
+  f.ev.notes = f.ev.notes.map((n, i) => (noteIndex === null || i === noteIndex ? { ...moved(n), ...fn(n), tie: n.tie } : n));
   sortNotes(f.ev.notes);
   return true;
 }
@@ -347,10 +349,13 @@ export function shiftSemis(score, id, semis, fifths, noteIndex = null) {
   return mapPitches(score, id, n => transposeSemis(n, semis, fifths), noteIndex);
 }
 export function shiftDiatonic(score, id, steps, noteIndex = null) {
-  return mapPitches(score, id, n => {
-    const dn = diatonic(n) + steps;
-    return { step: ['C', 'D', 'E', 'F', 'G', 'A', 'B'][((dn % 7) + 7) % 7], alter: n.alter || 0, octave: Math.floor(dn / 7) };
-  }, noteIndex);
+  return mapPitches(score, id, n => stepsOf(n, steps), noteIndex);
+}
+// 1つの音の高さだけを計算する（半音 / 五線の1段ずつ）
+export const semisOf = (n, semis, fifths) => transposeSemis({ step: n.step, alter: n.alter || 0, octave: n.octave }, semis, fifths);
+export function stepsOf(n, steps) {
+  const dn = diatonic(n) + steps;
+  return { step: ['C', 'D', 'E', 'F', 'G', 'A', 'B'][((dn % 7) + 7) % 7], alter: n.alter || 0, octave: Math.floor(dn / 7) };
 }
 export function setAlter(score, id, alter, noteIndex = null) {
   return mapPitches(score, id, n => ({ step: n.step, alter, octave: n.octave }), noteIndex);
@@ -378,6 +383,89 @@ export function removeNote(score, id, noteIndex) {
   if (f.ev.notes.length <= 1) { toRest(score, id); return true; }
   f.ev.notes.splice(noteIndex, 1);
   return true;
+}
+
+// ───────── 和音の中の、選んだ音だけを直す（画面鍵盤の「和音の箱」） ─────────
+// ks = 音の番号（0 がいちばん低い音）の配列
+const sameNote = (a, b) => diatonic(a) === diatonic(b) && (a.alter || 0) === (b.alter || 0) && (a.drum || '') === (b.drum || '');
+// タイでつながっている同じ音を、うしろ（dir = 1）か前（dir = -1）へたどる → [{ id, n }]
+function tiedNotes(score, f, n, dir) {
+  const out = [];
+  let cur = f;
+  while (dir < 0 || n.tie) {
+    const nx = dir > 0 ? nextEvent(score, cur) : prevEvent(score, cur);
+    const q = nx && !nx.ev.rest && nx.ev.notes.find(x => sameNote(x, n) && (dir > 0 || x.tie));
+    if (!q) break;
+    out.push({ id: nx.ev.id, n: q });
+    cur = nx; n = q;
+  }
+  return out;
+}
+// 高さを変える。タイでつながった先・手前の音もいっしょに変える（1つの長い音なので）。並べ直したあとの番号を返す
+export function mapChordNotes(score, id, ks, fn) {
+  const f = findEvent(score, id);
+  if (!f || f.ev.rest) return null;
+  const picked = ks.map(k => f.ev.notes[k]).filter(Boolean);
+  if (!picked.length) return null;
+  const todo = new Map([[id, [...picked]]]);
+  for (const n of picked) for (const q of [...tiedNotes(score, f, n, 1), ...tiedNotes(score, f, n, -1)]) todo.set(q.id, [...(todo.get(q.id) || []), q.n]);
+  for (const [eid, ns] of todo) {
+    const ev = findEvent(score, eid).ev;
+    for (const n of ns) { const r = fn(n); if (r !== n) { delete n.acc; Object.assign(n, r); } }
+    // 動かした先に同じ音がもうあれば、1つにまとめる
+    ev.notes = ev.notes.filter((n, i) => (ns.includes(n) ? !ev.notes.some((q, j) => j < i && ns.includes(q) && sameNote(q, n)) : !ns.some(q => sameNote(q, n))));
+    sortNotes(ev.notes);
+  }
+  return picked.map(n => f.ev.notes.indexOf(n)).filter(k => k >= 0);
+}
+// 選んだ音だけ消す。タイでつながったうしろの音もいっしょに。全部消えたら休符になる
+export function removeChordNotes(score, id, ks) {
+  const f = findEvent(score, id);
+  if (!f || f.ev.rest) return false;
+  const picked = ks.map(k => f.ev.notes[k]).filter(Boolean);
+  if (!picked.length) return false;
+  const todo = new Map([[id, [...picked]]]);
+  const pv = prevEvent(score, f);
+  for (const n of picked) {
+    for (const q of tiedNotes(score, f, n, 1)) todo.set(q.id, [...(todo.get(q.id) || []), q.n]);
+    if (pv && !pv.ev.rest) pv.ev.notes.forEach(x => { if (sameNote(x, n)) x.tie = false; });
+  }
+  for (const [eid, ns] of todo) {
+    const ev = findEvent(score, eid)?.ev;
+    if (!ev) continue;
+    const left = ev.notes.filter(n => !ns.includes(n));
+    if (left.length) ev.notes = left; else toRest(score, eid);
+  }
+  return true;
+}
+// 選んだ音だけ、次の音符の同じ高さの音とタイでつなぐ / 外す（つなぐ相手がなければ null）
+export function toggleChordTie(score, id, ks) {
+  const f = findEvent(score, id);
+  if (!f || f.ev.rest) return null;
+  const ns = ks.map(k => f.ev.notes[k]).filter(Boolean);
+  if (ns.length && ns.every(n => n.tie)) { ns.forEach(n => (n.tie = false)); return false; }
+  const nx = nextEvent(score, f);
+  const ok = nx && !nx.ev.rest ? ns.filter(n => nx.ev.notes.some(q => sameNote(q, n))) : [];
+  if (!ok.length) return null;
+  ok.forEach(n => (n.tie = true));
+  return true;
+}
+// 選んだ音を別の声部 v2 の同じ場所へ移す。移す先が休符か、同じ長さの音符のときだけ
+export function moveChordNotes(score, id, ks, v2) {
+  const f = findEvent(score, id);
+  if (!f || f.ev.rest) return { err: 'none' };
+  if (f.ev.tuplet) return { err: 'tuplet' };
+  const loc = { p: f.p, s: f.s, m: f.m, v: v2, t: f.t }, end = f.t + evTicks(f.ev);
+  getVoice(score, f.p, f.s, f.m, v2, true, measureAttrs(score));
+  const there = positions(getVoice(score, f.p, f.s, f.m, v2)).filter(x => x.start < end && x.end > f.t);
+  const notes = ks.map(k => f.ev.notes[k]).filter(Boolean).map(n => ({ step: n.step, alter: n.alter || 0, octave: n.octave, ...extra(n) }));
+  const same = there.find(x => x.start === f.t && x.end === end && !x.ev.rest);
+  if (!same && there.some(x => !x.ev.rest || x.ev.tuplet)) return { err: 'busy' };
+  let nid;
+  if (same) { notes.forEach(n => addToChord(score, same.ev.id, n)); nid = same.ev.id; }
+  else nid = enterNote(score, loc, { type: f.ev.type, dots: f.ev.dots || 0, pitches: notes }).ids[0];
+  removeChordNotes(score, id, ks);
+  return { id: nid };
 }
 
 // 音価を変える（連符の中なら何もしない）

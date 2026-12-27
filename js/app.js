@@ -25,6 +25,7 @@ import { serializeKanade, parseKanade, KANADE_EXT, KANADE_MIME } from './io/kana
 import { exportMusicXML, importMusicXML } from './io/musicxml.js';
 import { readMxl } from './io/mxl.js';
 import { SMUFL } from './smufl.js';
+import { setEndings12 } from './ui/symbols.js';
 import * as P from './core/perc.js';
 import { Tools } from './ui/tools.js';
 import { Live } from './ui/live.js';
@@ -262,7 +263,11 @@ export class App {
       ids.push(...E.rangeEventIds(this.score, this.rangeStaves(st.sel)));
     } else this.view.showRange(null);
     ids.push(...(this.lasso?.refresh() || []));
+    // 入力モードでも、箱で選んでいる和音は光らせる
+    const mk = this.piano?.chord.marked() || null;
+    if (mk && st.mode === 'input') ids.push(mk.id);
     this.view.highlight(ids);
+    this.view.markNotes(mk);
   }
 
   rangeStaves(sel) {
@@ -303,7 +308,7 @@ export class App {
     } else if (st.sel?.kind === 'event') {
       const f = E.findEvent(this.score, st.sel.id);
       if (f) {
-        const desc = f.ev.rest ? '休符' : f.ev.notes.map(n => `${pitchName(n)}（${STEP_JA[n.step]}）`).join(' + ');
+        const desc = f.ev.rest ? '休符' : f.ev.notes.map(n => `${pitchName(n)}（${STEP_JA[n.step]}${n.alter > 0 ? '♯'.repeat(n.alter) : n.alter < 0 ? '♭'.repeat(-n.alter) : ''}）`).join(' + ');
         parts.push(`選択：${part?.name || ''} 第${f.m + 1}小節 · ${desc} · ${TYPE_JA[f.ev.type]}${f.ev.dots ? '（付点）' : ''}`);
       }
     } else if (st.sel?.kind === 'lasso') {
@@ -413,6 +418,8 @@ export class App {
   setMode(mode) {
     const st = this.state;
     if (mode === st.mode) return;
+    const seen = mode === 'select' ? this.inputId() : null;
+    this.piano?.chord.reset();
     if (mode === 'input') {
       const loc = this.selLoc();
       if (loc) st.caret = { ...loc, v: st.voice };
@@ -422,7 +429,7 @@ export class App {
     } else {
       this.closeOpenSpan();
       st.grace = false;
-      if (st.lastId && E.findEvent(this.score, st.lastId)) st.sel = { kind: 'event', id: st.lastId, noteIndex: null };
+      if (seen) st.sel = { kind: 'event', id: seen, noteIndex: null };
     }
     if (this.textEd) this.closeEditor();
     st.mode = mode;
@@ -563,8 +570,10 @@ export class App {
       this.refreshOverlays(); this.revealCaret();
       return;
     }
-    if (chord && st.lastId && E.findEvent(this.score, st.lastId)) {
-      const id = st.lastId;
+    const box = this.piano?.chord, addTo = box?.viewId || st.lastId;
+    if (box) box.pick = null;
+    if (chord && addTo && E.findEvent(this.score, addTo)) {
+      const id = addTo;
       this.edit('和音に追加', () => E.addToChord(this.score, id, pitch));
     } else {
       const loc = opts.at || st.caret;
@@ -572,7 +581,7 @@ export class App {
       this.edit('音符の入力', () => {
         r = E.enterNote(this.score, loc, { type: st.dur.type, dots: st.dur.dots, pitches: st.rest ? null : [pitch] });
         st.caret = r.next;
-        st.lastId = r.ids[0];
+        st.lastId = r.ids[0]; box?.reset();
         this.extendOpenSpan();
       });
     }
@@ -587,7 +596,7 @@ export class App {
     const loc = opts.at || st.caret;
     this.edit('休符の入力', () => {
       const r = E.enterNote(this.score, loc, { type: st.dur.type, dots: st.dur.dots, pitches: null });
-      st.caret = r.next; st.lastId = r.ids[0];
+      st.caret = r.next; st.lastId = r.ids[0]; this.piano?.chord.reset();
     });
     this.revealCaret();
   }
@@ -603,7 +612,7 @@ export class App {
         const ff = E.findEvent(this.score, st.lastId);
         ff.ev.notes.forEach(n => (n.tie = true));
         const r = E.enterNote(this.score, st.caret, { type: st.dur.type, dots: st.dur.dots, pitches });
-        st.caret = r.next; st.lastId = r.ids[r.ids.length - 1];
+        st.caret = r.next; st.lastId = r.ids[r.ids.length - 1]; this.piano?.chord.reset();
       });
       this.revealCaret();
     } else if (st.sel?.kind === 'event') {
@@ -616,13 +625,19 @@ export class App {
   targetId() {
     const st = this.state;
     if (st.mode === 'select' && st.sel?.kind === 'event') return st.sel.id;
-    if (st.mode === 'input' && st.lastId && E.findEvent(this.score, st.lastId)) return st.lastId;
+    if (st.mode === 'input') return this.inputId();
     return null;
+  }
+  // 入力モードで、記号や臨時記号を付ける相手：←→ で見に行った音符があればそれ、なければ直前に入れた音
+  inputId() {
+    const see = this.piano?.chord.viewId;
+    return [see, this.state.lastId].find(id => id && E.findEvent(this.score, id)) || null;
   }
   fifthsAt(id) { const f = E.findEvent(this.score, id); return f ? this.L.attrs[f.m].fifths : 0; }
 
   setAccidental(alter) {
     const st = this.state;
+    if (this.piano?.chord.active()) return this.piano.chord.setAlter(alter);
     if (st.sel?.kind === 'range' && st.mode === 'select') return;
     const id = this.targetId();
     if (!id) return this.toast('先に音符を選ぶか入力してください');
@@ -637,6 +652,7 @@ export class App {
 
   shiftPitch(kind, amount) {
     const st = this.state;
+    if (this.piano?.chord.active()) return this.piano.chord.shift(kind, amount);
     if (st.mode === 'select' && st.sel?.kind === 'lasso') {
       // 投げ縄：囲んだ音符を全部
       const ids = this.lasso.ids().filter(id => { const f = E.findEvent(this.score, id); return f && !f.ev.rest && this.score.parts[f.p].staves[f.s].clef !== 'percussion'; });
@@ -683,6 +699,7 @@ export class App {
 
   deleteSel() {
     const st = this.state;
+    if (this.piano?.chord.active()) return this.piano.chord.run('del'); // 和音の箱で選んだ音だけ
     if (st.mode === 'input' && st.grace) {
       // 装飾音符モードの Backspace：カーソルの音符の装飾音を1つ消す
       const at = E.eventAt(this.score, st.caret) || E.eventCovering(this.score, st.caret);
@@ -740,7 +757,7 @@ export class App {
   // 選んでいる音符（範囲なら全部）の id。入力モードでは直前に入れた音符
   selIds() {
     const st = this.state, s = st.sel;
-    if (st.mode === 'input') return st.lastId && E.findEvent(this.score, st.lastId) ? [st.lastId] : [];
+    if (st.mode === 'input') { const id = this.inputId(); return id ? [id] : []; }
     if (!s) return [];
     if (s.kind === 'event') return s.to ? this.eventSpanIds(s.id, s.to) : [s.id];
     if (s.kind === 'range') return E.rangeEventIds(this.score, this.rangeStaves(s));
@@ -1022,7 +1039,7 @@ export class App {
   }
   firstSelectedNote(allowRest = false) {
     const st = this.state;
-    if (st.mode === 'input') return st.lastId && E.findEvent(this.score, st.lastId) ? st.lastId : null;
+    if (st.mode === 'input') return this.inputId();
     if (st.sel?.kind === 'mark' && st.sel.ref.type === 'lyr') return st.sel.ref.id;
     const ids = this.selIds();
     return ids.find(i => { const f = E.findEvent(this.score, i); return f && (allowRest || !f.ev.rest); }) || null;
@@ -1192,6 +1209,7 @@ export class App {
     const st = this.state;
     if (st.mode === 'input') {
       st.caret = dir > 0 ? E.caretNext(this.score, st.caret) : E.caretPrev(this.score, st.caret);
+      this.piano?.chord.followCaret();
       this.revealCaret(); this.updateUI();
       return;
     }
@@ -1222,6 +1240,7 @@ export class App {
         st.caret.t = cov ? cov.start : 0;
       }
       this.setLastPitchForStaff();
+      this.piano?.chord.followCaret();
       this.revealCaret(); this.updateUI();
     }
   }
@@ -1250,6 +1269,7 @@ export class App {
     const st = this.state;
     if (this.live?.active) return this.live.stop();
     if (this.tools.rec.active) return this.tools.stopRec();
+    if (this.piano?.chord.active()) return this.piano.chord.clear();
     if (st.mode === 'input') this.setMode('select');
     else if (this.lasso.placing) this.lasso.cancelPlace();
     else if (this.lasso.addNext) { this.lasso.addNext = false; this.refreshOverlays(); this.updateUI(); }
@@ -2074,6 +2094,7 @@ export class App {
       { label: `${what}の後ろに1小節入れる`, run: () => { this.edit('小節の挿入', () => E.appendMeasures(this.score, 1, sel.m2 + 1)); this.toast(`第${sel.m2 + 1}小節の後ろに1小節入れました`); } },
       { label: `${what}を削除（全パート）`, run: () => this.dialogs.deleteMeasures() },
       '-',
+      { label: `${what}を1番カッコ、その次を2番カッコにする`, run: () => setEndings12(this) },
       { label: '反復記号・カッコ・D.S.…', run: () => this.dialogs.repeats(sel.m1) },
       { label: this.score.measures[sel.m1].reh ? '練習番号を外す' : '練習番号を付ける', run: () => this.toggleRehearsal() },
       { label: '一括編集', kbd: '▸', run: sub(() => [{ head: '一括編集' }, ...this.tools.massItems()]) },
@@ -2120,7 +2141,11 @@ export class App {
       { label: '切り取り（この小節）', kbd: 'Ctrl+X', run: () => this.copy(true) },
       { label: 'コピー（この小節）', kbd: 'Ctrl+C', run: () => this.copy(false) },
       ...(this.clip ? [{ label: '貼り付け', kbd: 'Ctrl+V', run: () => this.paste() }] : []),
-      { label: isNote ? '休符にする' : '削除', kbd: 'Delete', run: () => this.deleteSel() },
+      // 和音の中の1音だけを選んでいるとき、Delete はその音だけを消す
+      ...(isNote && !sel.to && f.ev.notes.length > 1 && f.ev.notes[sel.noteIndex] ? [
+        { label: `${f.ev.notes[sel.noteIndex].drum ? 'この音' : STEP_JA[f.ev.notes[sel.noteIndex].step]}だけ消す`, kbd: 'Delete', run: () => this.deleteSel() },
+        { label: '和音ごと休符にする', run: () => { this.piano.chord.clear(); sel.noteIndex = null; this.deleteSel(); } },
+      ] : [{ label: isNote ? '休符にする' : '削除', kbd: 'Delete', run: () => this.deleteSel() }]),
       '-',
       { label: '選ぶ範囲を変える', kbd: '▸', run: sub(() => [{ head: '選ぶ範囲' },
         { label: '次の音符まで広げる', kbd: 'Shift+→', run: () => this.extendSel(1) },
@@ -2130,6 +2155,7 @@ export class App {
         { label: '範囲を広げる（次にタップした所まで）', run: () => this.startExtend() },
         { label: this.lasso.on ? '投げ縄をやめる' : '投げ縄で囲んで選ぶ', kbd: 'Shift+L', run: () => this.lasso.toggle() }]) },
     ];
+    if (isNote && !sel.to && f.ev.notes.length > 1) items.push({ label: '和音の音を1つずつ選んで直す', kbd: 'Alt+C', run: () => { this.piano.toggle(true); this.piano.chord.toggle(this.state.sel.noteIndex ?? f.ev.notes.length - 1); } });
     if (isNote) items.push({ label: '音の高さを変える', kbd: '▸', run: sub(() => this.pitchItems()) }, { label: 'タイ', kbd: 'T', run: () => this.tie() });
     if (!sel.to) items.push({ label: '3連符にする', kbd: 'Ctrl+3', run: () => this.makeTuplet(3) });
     items.push('-');
@@ -2185,7 +2211,7 @@ export class App {
     if ((st.chord || e.shiftKey) && !st.rest && !st.grace) {
       const at = E.eventAt(this.score, loc);
       if (at && !at.ev.rest) {
-        st.lastId = at.ev.id;
+        st.lastId = at.ev.id; this.piano?.chord.reset();
         if (!quiet) this.audition([pitch], 0.45, h.p);
         this.edit('和音に追加', () => E.addToChord(this.score, at.ev.id, pitch));
         st.lastPitch = pitch;
@@ -2251,7 +2277,8 @@ export class App {
 
   // ───────── Phase 4：記号パレットから付けるもの・MuseScore / Finale の便利な編集 ─────────
   // 和音の中の1音だけを選んでいるとき、その音の番号（それ以外は null = 全部の音）
-  selNoteIndex() { const s = this.state.sel; return this.state.mode === 'select' && s?.kind === 'event' && !s.to ? s.noteIndex ?? null : null; }
+  // （和音の箱でいくつか選んでいるときは、その番号の配列）
+  selNoteIndex() { const s = this.state.sel, ks = this.piano?.chord.picks() || []; if (ks.length) return ks; return this.state.mode === 'select' && s?.kind === 'event' && !s.to ? s.noteIndex ?? null : null; }
   // 音符そのものの設定（アルペジオ・トレモロ・小さい音符・符尾・連桁・スラッシュ）。同じものをもう一度で外す
   setEvProp(prop, value, label) {
     const ids = this.selIds();
@@ -2281,7 +2308,7 @@ export class App {
         const ev = E.findEvent(this.score, id)?.ev;
         if (!ev || ev.rest) continue;
         ev.notes.forEach((x, i) => {
-          if (ni != null && ni !== i) return;
+          if (ni != null && ![].concat(ni).includes(i)) return;
           any = true;
           if (x.strMark && x.str === n) { delete x.strMark; delete x.str; } else { x.str = n; x.strMark = true; }
         });

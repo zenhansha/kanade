@@ -73,6 +73,7 @@ export const KEY_CMDS = [
   ...[2, 3, 4, 5, 6, 7].map(n => ({ id: 'tuplet' + n, g: '音符の入力', ja: `${n}連符`, keys: ['Ctrl+' + n], run: (a) => a.makeTuplet(n) })),
   { id: 'grace', g: '音符の入力', ja: '装飾音符モード', keys: [';'], run: (a) => a.toggleGrace() },
   { id: 'chordMode', g: '音符の入力', ja: '和音モード', keys: [], run: (a) => a.toggleChord() },
+  { id: 'chordPick', g: '音符の入力', ja: '和音の中の音を1つずつ選ぶ（上から順に）', keys: ['Alt+C'], run: (a) => a.piano.chord.cycle() },
   ...[1, 2, 3, 4].map(v => ({ id: 'voice' + v, g: '音符の入力', ja: `声部${v}`, keys: ['Alt+' + v], run: (a) => a.setVoice(v - 1) })),
   { id: 'flipStem', g: '音符の入力', ja: '符尾の向きを反転', keys: ['Shift+X'], run: (a) => a.flipStem() },
 

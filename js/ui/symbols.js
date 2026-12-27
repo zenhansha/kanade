@@ -4,7 +4,7 @@
 //   icon は { g: SMuFL グリフ名 } / { t: 文字, cls } / { svg: '<path…>' }（24×24 の線画）
 // 付ける対象は、選んでいる音符・小節（入力モードなら直前に入れた音符・カーソルの小節）
 import { SMUFL } from '../smufl.js';
-import { ARTICS, DYNAMICS, DYN_ORDER, SPANS, TEXT_PRESETS, JUMPS, NOTEHEADS, TREMS, FINGERS, BARLINES } from '../core/marks.js';
+import { ARTICS, DYNAMICS, DYN_ORDER, SPANS, TEXT_PRESETS, JUMPS, NOTEHEADS, TREMS, FINGERS, BARLINES, putEnding } from '../core/marks.js';
 import { CLEFS, keyNameJa } from '../core/music.js';
 
 const G = SMUFL.glyphs;
@@ -110,6 +110,7 @@ add('repeat', [
   meas('both', '反復（選んだ小節を |: 〜 :|）', { svg: line('M5 4v16M8 4v16M19 4v16M16 4v16M11 10h.01M11 14h.01M13 10h.01M13 14h.01', 'stroke-width="2"') }, (a) => a.setBarline('repeatBoth'), 'repeat'),
   meas('start', '反復の始まり |:', { svg: line('M6 4v16M9 4v16M13 10h.01M13 14h.01', 'stroke-width="2.4"') }, (a) => a.setBarline('repeatStart'), 'repeat start'),
   meas('end', '反復の終わり :|', { svg: line('M18 4v16M15 4v16M11 10h.01M11 14h.01', 'stroke-width="2.4"') }, (a) => a.setBarline('repeatEnd'), 'repeat end'),
+  meas('e12', '1番・2番カッコ（くり返しごと。選んだ小節が1番、その次が2番）', txt('1. 2.', 'small'), (a) => setEndings12(a), 'volta ending 1かっこ 2かっこ いちばん にばん'),
   meas('e1', '1番カッコ', txt('1.'), (a) => setEnding(a, 1), 'volta ending'),
   meas('e2', '2番カッコ', txt('2.'), (a) => setEnding(a, 2), 'volta ending'),
   meas('e3', '3番カッコ', txt('3.'), (a) => setEnding(a, 3), 'volta ending'),
@@ -125,7 +126,24 @@ add('repeat', [
 function setEnding(a, n) {
   const s = a.state.sel;
   const m = s?.kind === 'range' ? s.m1 : a.targetMeasure(), len = s?.kind === 'range' ? s.m2 - s.m1 + 1 : 1;
-  a.edit('カッコ', () => { const ms = a.score.measures[m]; if (ms.ending && ms.ending.nums[0] === n && ms.ending.len === len) delete ms.ending; else ms.ending = { nums: [n], len }; });
+  let off = false, added = null;
+  a.edit('カッコ', () => {
+    const ms = a.score.measures[m];
+    if (ms.ending && ms.ending.nums[0] === n && ms.ending.len === len) { delete ms.ending; off = true; } else added = putEnding(a.score, m, [n], len);
+  });
+  a.toast(off ? 'カッコを外しました' : `${n}番カッコを付けました` + (added != null ? `（第${added + 1}小節の終わりに :| も付けました）` : ''), 2600);
+}
+// 選んだ小節を1番カッコ、すぐ後ろの同じ数の小節を2番カッコに。:| もいっしょに付ける
+export function setEndings12(a) {
+  const s = a.state.sel;
+  const m = s?.kind === 'range' ? s.m1 : a.targetMeasure(), len = s?.kind === 'range' ? s.m2 - s.m1 + 1 : 1;
+  a.edit('1番・2番カッコ', () => {
+    const need = m + len * 2 - a.score.measures.length; // 2番カッコの分の小節がなければ足す
+    if (need > 0) a.E.appendMeasures(a.score, need);
+    putEnding(a.score, m, [1], len);
+    putEnding(a.score, m + len, [2], len);
+  });
+  a.toast(`第${m + 1}${len > 1 ? `〜${m + len}` : ''}小節が1番、その次が2番のカッコになりました（再生もこの順番）`, 3000);
 }
 function toggleMeas(a, key, which) {
   const s = a.state.sel;

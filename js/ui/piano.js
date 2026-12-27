@@ -3,6 +3,7 @@
 import { spellMidi } from '../core/music.js';
 import { glyphSvg } from './symbols.js';
 import { DUR_GLYPH } from '../app.js';
+import { ChordBoxes } from './chordbox.js';
 
 const BAR_DURS = ['whole', 'half', 'quarter', 'eighth', '16th', '32nd'];
 const ICON = (d) => `<svg viewBox="0 0 24 24" class="pk-ico"><path d="${d}"/></svg>`;
@@ -14,7 +15,9 @@ export class Piano {
     this.base = 48; // 一番左の C（MIDI 番号）
     this.octaves = 3;
     el.innerHTML = `
-      <div class="pk-bar">
+      <div class="pk-ops" hidden></div>
+      <div class="pk-chord" aria-label="和音の音"></div>
+      <div class="pk-body"><div class="pk-bar">
         ${BAR_DURS.map(t => `<button data-do="dur:${t}" title="音価">${glyphSvg(DUR_GLYPH[t], 'rbg')}</button>`).join('')}
         <button data-do="dot" title="付点"><span class="dotg">${glyphSvg('metNoteQuarterUp', 'rbg')}${glyphSvg('metAugmentationDot', 'rbg')}</span></button>
         <button data-do="rest" title="休符">${glyphSvg('restQuarter', 'rbg')}</button>
@@ -29,8 +32,9 @@ export class Piano {
         <div class="pk-side"><button data-oct="1" title="1オクターブ上">▲</button><div class="oct"></div><button data-oct="-1" title="1オクターブ下">▼</button></div>
         <div class="pk-keys"></div>
         <div class="pk-side"><button data-chord="1" title="押しながら弾くと和音">和音</button><button data-close="1" title="閉じる">✕</button></div>
-      </div>`;
+      </div></div>`;
     this.keysEl = el.querySelector('.pk-keys');
+    this.chord = new ChordBoxes(app, el);
     el.querySelectorAll('[data-oct]').forEach(b => (b.onclick = () => { this.base = Math.max(12, Math.min(96, this.base + 12 * +b.dataset.oct)); this.build(); }));
     el.querySelector('[data-close]').onclick = () => this.toggle(false);
     const chordBtn = el.querySelector('[data-chord]');
@@ -99,6 +103,7 @@ export class Piano {
     this.el.querySelector('[data-do="dot"]').classList.toggle('on', !!st.dur.dots);
     this.el.querySelector('[data-do="rest"]').classList.toggle('on', inp && !!st.rest);
     this.chordBtn.classList.toggle('on', !!st.chord);
+    if (this.app.score) this.chord.update(this.keysEl);
   }
 
   build() {
@@ -118,10 +123,12 @@ export class Piano {
     }
     this.keysEl.innerHTML = html;
     this.el.querySelector('.oct').textContent = `C${Math.floor(this.base / 12) - 1}〜`;
+    if (this.app.score) this.chord.update(this.keysEl);
   }
 
   toggle(force) {
     this.el.hidden = force === undefined ? !this.el.hidden : !force;
+    if (this.el.hidden) this.chord.clear();
     this.app.updateUI();
     this.app.view.onResize();
   }

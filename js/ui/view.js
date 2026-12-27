@@ -437,6 +437,12 @@ export class ScoreView {
     for (const id of ids) this.pagesEl.querySelectorAll(`[data-id="${id}"]`).forEach(e => e.classList.add(cls));
   }
 
+  // 和音の中の選んだ音だけを、別の色にする（mk = { id, ks } か null）
+  markNotes(mk) {
+    this.pagesEl.querySelectorAll('.sel-note').forEach(e => e.classList.remove('sel-note'));
+    if (mk) for (const k of mk.ks) this.pagesEl.querySelectorAll(`[data-id="${mk.id}"] .n${k}`).forEach(e => e.classList.add('sel-note'));
+  }
+
   // 位置（sp）が画面内に入るようにスクロール
   ensureVisible(page, x, y, margin = 80) {
     const w = this.wraps[page];

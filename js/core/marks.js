@@ -216,13 +216,13 @@ export function setEventProp(score, ids, prop, value) {
   for (const ev of evs) { if (on && value != null) ev[prop] = value; else delete ev[prop]; }
   return on;
 }
-// 1つ1つの音（和音の中の音）の設定：符頭の形・運指・括弧。noteIndex を指定するとその音だけ
+// 1つ1つの音（和音の中の音）の設定：符頭の形・運指・括弧。noteIndex（番号か、番号の配列）を指定するとその音だけ
 export function setNoteProp(score, ids, prop, value, noteIndex = null) {
   const notes = [];
   for (const id of ids) {
     const ev = findEvent(score, id)?.ev;
     if (!ev || ev.rest) continue;
-    ev.notes.forEach((n, i) => { if (noteIndex == null || noteIndex === i) notes.push(n); });
+    ev.notes.forEach((n, i) => { if (noteIndex == null || [].concat(noteIndex).includes(i)) notes.push(n); });
   }
   if (!notes.length) return null;
   const on = !notes.every(n => n[prop] === value);
@@ -421,46 +421,124 @@ export function removeLastGrace(score, id) {
 
 // ───────── 反復の演奏順 ─────────
 // 反復記号・カッコ・D.C./D.S./Coda/Fine をたどって、実際に演奏する小節の順番を返す
+// カッコ（1番・2番…）を、となり合うひとかたまり（グループ）ごとに調べる
+//   list = [{ a, b, back, nums }]：a〜b 小節がカッコの中、back = そこで反復の始まりへ戻る小節
+// カッコの長さが足りない（1番カッコが :| まで届いていない）ときは、:| や次のカッコの手前まで延ばして考える
+export function endingGroups(score) {
+  const ms = score.measures, n = ms.length, groups = [];
+  const numsOf = (m) => { const v = (ms[m].ending.nums || []).map(Number).filter(x => x > 0); return v.length ? v : [1]; };
+  let i = 0;
+  while (i < n) {
+    if (!ms[i].ending) { i++; continue; }
+    const list = [];
+    let a = i;
+    while (a < n && ms[a].ending) {
+      const nums = numsOf(a);
+      let b = Math.min(n - 1, a + Math.max(1, ms[a].ending.len || 1) - 1);
+      for (let j = a + 1; j <= b; j++) if (ms[j].ending) { b = j - 1; break; }
+      if (!ms[b].repeatEnd && !ms[b].jump) {
+        for (let j = b + 1; j < n; j++) {
+          if (ms[j].ending) { if (Math.min(...numsOf(j)) > Math.max(...nums)) b = j - 1; break; }
+          if (ms[j].repeatStart) break;
+          if (ms[j].repeatEnd) { if (!list.length && nums.includes(1)) b = j; break; }
+          if (ms[j].jump) break;
+        }
+      }
+      let back = b;
+      for (let j = a; j < b; j++) if (ms[j].repeatEnd && !ms.slice(a + 1, j + 1).some(x => x.repeatStart)) { back = j; break; }
+      list.push({ a, b, back, nums });
+      // 番号が小さくなったら（また「1.」が来たら）、別のくり返しのカッコ
+      if (ms[b + 1]?.ending && Math.min(...numsOf(b + 1)) <= Math.min(...nums)) { a = b + 1; break; }
+      a = b + 1;
+    }
+    const all = list.flatMap(e => e.nums);
+    const g = { start: list[0].a, end: list[list.length - 1].b, list, max: Math.max(...all), shift: Math.min(...all) - 1 };
+    list.forEach(e => (e.g = g));
+    groups.push(g);
+    i = g.end + 1;
+  }
+  return groups;
+}
+// 今が何回目（num）かで、演奏するカッコを選ぶ。ぴったりの番号がなければ次に大きい番号、それもなければ null（とばす）
+function pickEnding(g, num) {
+  return g.list.find(e => e.nums.includes(num)) || g.list.find(e => Math.min(...e.nums) > num) || null;
+}
+
 export function playOrder(score) {
   const ms = score.measures;
   const n = ms.length;
   const order = [];
-  const segno = ms.findIndex(m => m.segno);
-  const coda = ms.findIndex(m => m.coda);
+  const segno = ms.findIndex(m => m.segno), coda = ms.findIndex(m => m.coda);
+  const at = new Map();
+  for (const g of endingGroups(score)) for (const e of g.list) at.set(e.a, e);
   let i = 0, guard = 0;
-  let repStart = 0, pass = 1;
-  const count = {};      // 後ろ向き反復の小節 → 何回くり返したか
-  let jumped = null;     // D.C. / D.S. のあと：{ until }。以降は反復しない
-  // そのカッコの次にも続きのカッコがあるか（D.C. 後は最後のカッコだけ演奏する）
-  const hasNextEnding = (k) => { const e = ms[k].ending; return !!(e && ms[k + (e.len || 1)]?.ending); };
+  let repStart = 0, pass = 1; // 反復の始まりと、今が何回目か
+  let cur = null;             // 今いるカッコ { e, num, from }（from = そのくり返しの始まり）
+  const count = {};
+  let jumped = null;          // D.C. / D.S. で戻ったあと（反復はしない。カッコは最後のものだけ）
   while (i < n && guard++ < 20000) {
+    if (!cur && at.has(i)) {
+      const g = at.get(i).g, num = pass + g.shift;
+      const e = jumped ? g.list[g.list.length - 1] : pickEnding(g, num);
+      if (!e || e.b < i) { // このかたまりは全部とばして先へ
+        i = g.end + 1; repStart = i; pass = 1;
+        continue;
+      }
+      cur = { e, num: e.nums.includes(num) ? num : Math.min(...e.nums), from: repStart };
+      if (e.a > i) i = e.a;
+    }
     const m = ms[i];
     if (m.repeatStart && !jumped && repStart !== i) { repStart = i; pass = 1; }
-    if (m.ending) {
-      const len = Math.max(1, m.ending.len || 1);
-      const take = jumped ? !hasNextEnding(i) : (m.ending.nums || [1]).includes(pass);
-      if (!take) { i += len; continue; }
-    }
     order.push(i);
-    if (m.repeatEnd && !jumped) {
-      const times = m.repeatEnd.times || 2;
-      const c = count[i] || 1;
+    const inner = cur && repStart !== cur.from; // カッコの中で新しい |: が始まっている
+    if (cur && !inner && !jumped && i === cur.e.back) {
+      const g = cur.e.g;
+      const more = g.max > cur.num || (g.list.length === 1 && !!m.repeatEnd);
+      if (more && (m.repeatEnd || !m.jump)) {
+        i = repStart = cur.from; pass = cur.num - g.shift + 1; cur = null;
+        continue;
+      }
+    } else if (m.repeatEnd && !jumped && (!cur || inner)) {
+      const times = m.repeatEnd.times || 2, c = count[i] || 1;
       if (c < times) { count[i] = c + 1; pass++; i = repStart; continue; }
       count[i] = 1;
+      if (cur) cur.from = i + 1;
       repStart = i + 1; pass = 1;
     }
     if (jumped && jumped.until === 'fine' && m.fine) break;
-    if (jumped && jumped.until === 'coda' && m.toCoda && coda >= 0) { i = coda; continue; }
+    if (jumped && jumped.until === 'coda' && m.toCoda && coda >= 0) { i = coda; cur = null; continue; }
     if (m.jump && JUMPS[m.jump] && !jumped) {
       const J = JUMPS[m.jump];
       jumped = { until: J.until || null };
       i = J.to === 'segno' && segno >= 0 ? segno : 0;
-      pass = 1;
+      pass = 1; cur = null;
+      continue;
+    }
+    if (cur && i >= cur.e.b) {
+      // カッコを抜けた：同じかたまりの残りのカッコはとばす
+      const { g } = cur.e;
+      if (repStart <= g.start) { repStart = g.end + 1; pass = 1; }
+      i = g.end + 1; cur = null;
       continue;
     }
     i++;
   }
   return order;
+}
+
+// カッコを付ける。1番カッコの終わりに :| がなければ、そこに付ける（戻る所がないと、くり返せない）。
+// 2番・3番を付けたときは、すぐ前のカッコの終わりにも。付けた小節の番号を返す（付けなければ null）
+export function putEnding(score, m, nums, len = 1) {
+  const ms = score.measures;
+  ms[m].ending = { nums, len };
+  let added = null;
+  const close = (k) => { if (k >= 0 && k < ms.length && !ms[k].repeatEnd && !ms[k].jump) { ms[k].repeatEnd = { times: 2 }; added = k; } };
+  const g = endingGroups(score).find(x => x.list.some(e => e.a === m));
+  if (!g) return null;
+  const at = g.list.findIndex(e => e.a === m);
+  if (nums.includes(1) && ![...Array(len)].some((_, i) => ms[m + i]?.repeatEnd)) close(g.list[at].b);
+  if (at > 0 && !ms.slice(g.list[at - 1].a, m).some(x => x.repeatEnd)) close(m - 1);
+  return added;
 }
 
 // ───────── 移調楽器の記譜表示 ─────────

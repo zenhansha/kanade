@@ -724,12 +724,12 @@ export function layoutScore(score0, opts = {}) {
         const y = yOf(n.pos);
         const rg = range[r], cm = rg ? midiOf(n.n) + (rowTrans[r]?.chromatic || 0) : 0;
         const hg = n.headG || pe.headG;
-        g.push(glyph(hg, x + n.dx, y, [cue, rg && !n.slashHead && (cm < rg[0] || cm > rg[1]) ? 'oor' : ''].filter(Boolean).join(' ')));
+        g.push(glyph(hg, x + n.dx, y, [cue, rg && !n.slashHead && (cm < rg[0] || cm > rg[1]) ? 'oor' : '', ns.length > 1 ? 'n' + n.k : ''].filter(Boolean).join(' ')));
         if (n.n.paren) {
           const hw = gw(hg) * pe.sc;
           g.push(glyph('noteheadParenthesisLeft', x + n.dx - 0.5, y, cue), glyph('noteheadParenthesisRight', x + n.dx + hw + 0.08, y, cue));
         }
-        if (n.acc) g.push(glyph(n.acc, x + n.accX - (n.n.paren ? 0.45 : 0), y, cue));
+        if (n.acc) g.push(glyph(n.acc, x + n.accX - (n.n.paren ? 0.45 : 0), y, cue + (ns.length > 1 ? ' n' + n.k : '')));
         geom.notes.push({ pos: n.pos, y, hx: x + n.dx, k: n.k, n: n.n });
       }
       if (pe.dots) {

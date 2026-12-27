@@ -19,6 +19,7 @@ import { Recorder } from '../js/audio/recorder.js';
 import * as LI from '../js/audio/listen.js';
 import { buildGroups, Follower, tempoRate } from '../js/audio/follow.js';
 import * as AC from '../js/core/accomp.js';
+import { readVersion, compareVersions } from '../js/update.js';
 import fs from 'node:fs';
 import * as B from '../js/core/block.js';
 import { Prefs, PREF_DEFS, cleanPref, comboFromEvent, canonCombo, showCombo } from '../js/prefs.js';
@@ -352,6 +353,77 @@ test('反復記号の演奏順（|: :| ・1番2番カッコ・D.S. al Coda）', 
   const s2 = createScore({ measures: 4 });
   s2.measures[0].repeatStart = true; s2.measures[1].repeatEnd = { times: 3 }; s2.measures[2].fine = true; s2.measures[3].jump = 'dcFine';
   eq(K.playOrder(s2), [0, 1, 0, 1, 0, 1, 2, 3, 0, 1, 2]);
+});
+
+// 1始まりの小節番号で演奏順を書けるようにした短い書き方
+function orderOf(n, fn) { const s = createScore({ measures: n }); fn(s.measures, (nums, len = 1) => ({ nums, len })); return K.playOrder(s).map(m => m + 1).join(' '); }
+const R2 = { times: 2 };
+test('1番・2番カッコ：:| を付け忘れても、ちゃんとくり返す', () => {
+  eq(orderOf(5, (M, e) => { M[0].repeatStart = true; M[2].ending = e([1]); M[2].repeatEnd = R2; M[3].ending = e([2]); }), '1 2 3 1 2 4 5');
+  eq(orderOf(5, (M, e) => { M[2].ending = e([1]); M[3].ending = e([2]); }), '1 2 3 1 2 4 5'); // :| も |: もない
+  eq(orderOf(7, (M, e) => { M[1].ending = e([1]); M[2].repeatEnd = R2; M[3].ending = e([2]); }), '1 2 3 1 4 5 6 7'); // カッコが :| に届いていない
+  eq(orderOf(7, (M, e) => { M[1].ending = e([1], 2); M[2].repeatEnd = R2; M[3].ending = e([2], 2); }), '1 2 3 1 4 5 6 7'); // 2小節のカッコ
+  eq(orderOf(5, (M, e) => { M[2].ending = e([1]); M[2].repeatEnd = R2; }), '1 2 3 1 2 4 5'); // 1番カッコだけ
+  eq(orderOf(4, (M, e) => { M[1].ending = e([2]); }), '1 2 3 4'); // 2番だけ置いても、音がとばない
+});
+test('カッコ：3番まで・「1.2.」・2番にも :|・くり返しが何か所もあるとき', () => {
+  eq(orderOf(5, (M, e) => { M[1].ending = e([1, 2]); M[1].repeatEnd = R2; M[2].ending = e([3]); }), '1 2 1 2 1 3 4 5');
+  eq(orderOf(6, (M, e) => { M[1].ending = e([1]); M[1].repeatEnd = R2; M[2].ending = e([2]); M[2].repeatEnd = R2; M[3].ending = e([3]); }), '1 2 1 3 1 4 5 6');
+  eq(orderOf(5, (M, e) => { M[1].ending = e([1]); M[1].repeatEnd = R2; M[2].ending = e([2]); M[2].repeatEnd = R2; }), '1 2 1 3 4 5');
+  eq(orderOf(9, (M, e) => { M[1].ending = e([1]); M[1].repeatEnd = R2; M[2].ending = e([2]); M[4].repeatStart = true; M[5].ending = e([1]); M[5].repeatEnd = R2; M[6].ending = e([2]); }), '1 2 1 3 4 5 6 5 7 8 9');
+  eq(orderOf(8, (M, e) => { M[1].ending = e([1]); M[1].repeatEnd = R2; M[2].ending = e([2]); M[4].repeatEnd = R2; }), '1 2 1 3 4 5 4 5 6 7 8'); // 2つ目の :| は、カッコのあとへ戻る
+  eq(orderOf(7, (M, e) => { M[1].ending = e([1]); M[1].repeatEnd = R2; M[2].ending = e([2]); M[2].repeatStart = true; M[4].repeatEnd = R2; }), '1 2 1 3 4 5 3 4 5 6 7'); // 2番カッコの頭が |:
+  eq(orderOf(5, (M, e) => { M[1].ending = e([1]); M[1].repeatEnd = R2; M[2].ending = e([2]); M[2].fine = true; M[4].jump = 'dcFine'; }), '1 2 1 3 4 5 1 3'); // D.C. のあとは最後のカッコ
+});
+test('カッコを付けると、1番カッコの終わりに :| も付く', () => {
+  const s = createScore({ measures: 6 });
+  eq(K.putEnding(s, 1, [1], 2), 2);
+  eq([s.measures[1].ending, s.measures[2].repeatEnd], [{ nums: [1], len: 2 }, { times: 2 }]);
+  eq(K.putEnding(s, 3, [2], 1), null);
+  eq(s.measures[3].repeatEnd, undefined);
+  eq(K.putEnding(s, 4, [3], 1), 3); // 3番を足したら、2番の終わりにも
+  eq(K.playOrder(s).map(m => m + 1), [1, 2, 3, 1, 4, 1, 5, 6]);
+});
+test('1番・2番カッコが再生の音に反映される', () => {
+  const s = createScore({ insts: ['flute'], measures: 4 });
+  const loc = (m) => ({ p: 0, s: 0, m, v: 0, t: 0 });
+  [60, 62, 64, 65].forEach((x, m) => E.enterNote(s, loc(m), { type: 'whole', dots: 0, pitches: [{ step: 'CDEF'[m], alter: 0, octave: 4 }] }));
+  K.putEnding(s, 1, [1], 1); K.putEnding(s, 2, [2], 1);
+  eq(buildPerformance(s, { human: false }).notes.map(n => n.midi), [60, 62, 60, 64, 65]);
+});
+
+const CHORD = (s, notes, loc = {}, type = 'quarter') => E.enterNote(s, { p: 0, s: 0, m: 0, v: 0, t: 0, ...loc }, { type, dots: 0, pitches: notes.map(x => ({ step: x[0], alter: x[1] === '#' ? 1 : x[1] === 'b' ? -1 : 0, octave: +x.slice(-1) })) });
+const names = (s, id) => E.findEvent(s, id).ev.notes.map(n => n.step + (n.alter > 0 ? '#' : n.alter < 0 ? 'b' : '') + n.octave).join(' ');
+test('和音の箱：選んだ音だけ消す・動かす', () => {
+  const s = createScore({ measures: 2 });
+  const id = CHORD(s, ['C4', 'E4', 'G4']).ids[0];
+  E.removeChordNotes(s, id, [1]); eq(names(s, id), 'C4 G4');
+  eq(E.mapChordNotes(s, id, [0], n => E.stepsOf(n, 7)), [1]); eq(names(s, id), 'G4 C5'); // 並べ直したあとの番号が返る
+  eq(E.mapChordNotes(s, id, [0, 1], n => E.semisOf(n, 1, 0)), [0, 1]); eq(names(s, id), 'G#4 C#5');
+  E.addToChord(s, id, { step: 'A', alter: 0, octave: 4 });
+  eq(E.mapChordNotes(s, id, [1], n => ({ step: 'G', alter: 1, octave: 4 })), [0]); eq(names(s, id), 'G#4 C#5'); // 同じ音になったら1つに
+  E.removeChordNotes(s, id, [0, 1]);
+  eq(E.findEvent(s, id)?.ev.rest ?? true, true); // 全部消したら休符
+});
+test('和音の箱：タイでつながった音・別の声部', () => {
+  const s = createScore({ measures: 3 });
+  // 3拍目から全音符：小節をまたいで2つに分かれ、タイでつながる
+  const r = CHORD(s, ['C4', 'E4', 'G4'], { t: TPQ * 2 }, 'whole');
+  eq(r.ids.length, 2);
+  E.removeChordNotes(s, r.ids[0], [2]);
+  eq([names(s, r.ids[0]), names(s, r.ids[1])], ['C4 E4', 'C4 E4']);
+  E.mapChordNotes(s, r.ids[1], [1], n => E.semisOf(n, 1, 0));
+  eq(names(s, r.ids[0]), names(s, r.ids[1]));
+  E.removeChordNotes(s, r.ids[1], [0]); // うしろだけ消したら、前のタイも外れる
+  eq(E.findEvent(s, r.ids[0]).ev.notes.map(n => !!n.tie), [false, true]);
+  const a = CHORD(s, ['C4', 'G4'], { m: 0, t: 0 }).ids[0], b = CHORD(s, ['C4', 'A4'], { m: 0, t: TPQ }).ids[0];
+  eq(E.toggleChordTie(s, a, [1]), null); eq(E.toggleChordTie(s, a, [0, 1]), true);
+  eq(E.findEvent(s, a).ev.notes.map(n => !!n.tie), [true, false]);
+  const mv = E.moveChordNotes(s, b, [0], 1);
+  eq([names(s, b), names(s, mv.id), E.findEvent(s, mv.id).v, E.findEvent(s, mv.id).t], ['A4', 'C4', 1, TPQ]);
+  eq(E.findEvent(s, a).ev.notes.map(n => !!n.tie), [false, false]);
+  CHORD(s, ['C4'], { m: 0, t: 0, v: 1 }, 'half');
+  eq(E.moveChordNotes(s, a, [0], 1).err, 'busy'); // 長さの違う音がある所へは移さない
 });
 
 test('Phase 2 の記号が MusicXML の書き出し → 読み込みで残る', () => {
@@ -1115,8 +1187,12 @@ test('小節の途中の音部記号：その音符から高さの位置が変�
 test('バージョン：js/version.js と sw.js のキャッシュ名がそろっている・新しいファイルもキャッシュする', () => {
   const ver = fs.readFileSync(new URL('../js/version.js', import.meta.url), 'utf8');
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  const v = +ver.match(/VERSION\s*=\s*(\d+)/)[1];
-  eq(+sw.match(/kanade-app-v(\d+)/)[1], v, 'sw.js の APP');
+  const v = readVersion(ver);
+  eq(/^\d+\.\d+\.\d+$/.test(v), true, '◯.◯.◯ の形');
+  eq(sw.match(/kanade-app-v([\d.]+)'/)[1], v, 'sw.js の APP');
+  eq(+ver.match(/VERSION\s*=\s*(\d+)/)[1] > 17, true, '17 までのアプリも新しい版に気づける');
+  eq([['17.1.0', '17.0.9'], ['17.10.0', '17.9.3'], ['18.0.0', '17.99.99'], ['17.1.1', '17.1.0'], ['17.1.0', 17]].map(([a, b]) => compareVersions(a, b) > 0 && compareVersions(b, a) < 0), [true, true, true, true, true]);
+  eq(compareVersions('17.1.0', '17.1'), 0);
   eq(/DATE\s*=\s*'\d{4}-\d{2}-\d{2}'/.test(ver), true, '日付');
   // アプリ本体の js は全部、オフライン用のキャッシュに入れる
   const shell = sw.slice(sw.indexOf('const SHELL'), sw.indexOf('];'));
