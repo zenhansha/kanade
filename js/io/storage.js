@@ -22,7 +22,7 @@ function tx(mode, fn) {
 export const storage = {
   async list() {
     const all = await tx('readonly', st => st.getAll());
-    return (all || []).map(d => ({ id: d.id, title: d.title, updated: d.updated, pinned: !!d.pinned, fileName: d.fileName || null, summary: d.summary || (d.score ? `${d.score.parts.length}パート・${d.score.measures.length}小節` : '') })).sort((a, b) => b.updated - a.updated);
+    return (all || []).map(d => ({ id: d.id, title: d.title, updated: d.updated, pinned: !!d.pinned, collabId: d.collab?.id || null, fileName: d.fileName || null, summary: d.summary || (d.score ? `${d.score.parts.length}パート・${d.score.measures.length}小節` : '') })).sort((a, b) => b.updated - a.updated);
   },
   get: (id) => tx('readonly', st => st.get(id)),
   put: (doc) => tx('readwrite', st => st.put(doc)),

@@ -694,7 +694,7 @@ svg.page .lcand text { stroke: none !important; }
 .lp-tip { position: absolute; padding: 6px 10px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 650; white-space: nowrap; box-shadow: 0 2px 10px rgba(0,0,0,.2); }
 .lp-tip.no { background: #8a8f99; }
 /* iPad を縦に持ったとき：上のバーを2段にする（1段目 = 家・曲名・検索・取り消し・再生・歯車・使い方、2段目 = リボンのタブ）。右のほうのボタンが画面の外に出ないように */
-@media (max-width: 1020px) {
+@media (max-width: 1078px) {
   .tbar { flex-wrap: wrap; height: auto; padding-top: 2px; row-gap: 0; }
   .tbar > .rtabs { order: 5; flex: 1 1 calc(100% - 50px); height: 38px; margin-left: 4px; overflow-x: auto; scrollbar-width: none; }
   .tbar > .rcol { order: 6; }

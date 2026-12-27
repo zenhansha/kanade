@@ -4,6 +4,7 @@ import { rebar } from './core/rebar.js';
 import * as E from './core/edit.js';
 import * as K from './core/marks.js';
 import { History } from './core/history.js';
+import { Collab } from './ui/collab.js';
 import { TYPE_TICKS, dottedTicks, spellMidi, midiOf, diatonic, fromDiatonic, keyAlter, pitchName, STEP_JA, TPQ, TYPE_JA, CLEFS, keyNameJa, beatTicks, ticksToType } from './core/music.js';
 import { layoutScore } from './engrave/layout.js';
 import { ScoreView } from './ui/view.js';
@@ -96,6 +97,7 @@ export class App {
     this.guide = new Guide(this);
     this.learn = new Learn(this);
     this.notice = new UpdateNotice(this);
+    this.collab = new Collab(this);
     prefs.on((ids) => this.applyPrefs(ids));
     this.applyPrefs(['*']);
     this.player.onLoading = () => this.toast('ピアノの音を読み込んでいます…', 2500);
@@ -133,7 +135,9 @@ export class App {
     const launched = 'launchQueue' in window && new URLSearchParams(location.search).has('file');
     // 「新しい版に更新」で読み込み直したときは、作業していた楽譜にそのまま戻る
     const resume = this.notice.takeResume();
-    if (!((startLast || resume) && opened) && !launched) this.home.show('launch');
+    const shared = location.hash.startsWith('#s='); // 共有のリンクから開いた
+    if (!((startLast || resume) && opened) && !launched) this.home.show('launch').then(() => { if (shared) this.collab.fromHash(); });
+    else if (shared) this.collab.fromHash();
     await document.fonts.load('20px Bravura').catch(() => {});
     this.view.resetZoom();
     this.relayout();
@@ -155,6 +159,7 @@ export class App {
     this.transient = !!opts.transient;
     this.history.clear();
     this.resetDocState();
+    this.collab?.attach(opts.collab);
     this.save();
   }
   resetDocState() {
@@ -174,12 +179,13 @@ export class App {
     this.history.clear();
     this.resetDocState();
     if (!this.sandbox) try { localStorage.setItem('kanade.last', doc.id); } catch (e) { /* プライベートモード */ }
+    this.collab?.attach(doc.collab);
   }
   async save() {
     if (!this.score || this.transient || this.sandbox) return;
     clearTimeout(this.saveTimer);
     const old = await storage.get(this.docId).catch(() => null);
-    const doc = { id: this.docId, title: this.score.meta.title || '無題', updated: Date.now(), score: this.score, handle: this.fileHandle, fileName: this.fileName, fileDirty: this.fileDirty, pinned: !!old?.pinned, summary: `${this.score.parts.length}パート・${this.score.measures.length}小節` };
+    const doc = { id: this.docId, title: this.score.meta.title || '無題', updated: Date.now(), score: this.score, handle: this.fileHandle, fileName: this.fileName, fileDirty: this.fileDirty, collab: this.collab?.saved() || null, pinned: !!old?.pinned, summary: `${this.score.parts.length}パート・${this.score.measures.length}小節` };
     try {
       await storage.put(doc);
       localStorage.setItem('kanade.last', this.docId);
@@ -193,6 +199,7 @@ export class App {
     if (!el) return;
     if (this.sandbox) { el.textContent = '練習用（保存しません）'; el.classList.remove('dirty'); el.title = 'チュートリアルの練習用の楽譜です。終わると、元の楽譜に戻ります'; return; }
     if (this.transient) { el.textContent = ''; return; }
+    if (this.collab?.on) { const s = this.collab.s; el.textContent = s.online ? (s.pend.length ? '送っています…' : '共有中') : 'オフライン'; el.classList.remove('dirty'); el.title = s.online ? 'みんなの楽譜に反映されています' : 'つながったら、直した所を自動で送ります'; return; }
     el.textContent = this.fileName && this.fileDirty ? '● 未保存' : this.saveTimer && this.pendingSave ? '保存中…' : '保存済み';
     el.classList.toggle('dirty', !!(this.fileName && this.fileDirty));
     el.title = this.fileName ? `ファイル：${this.fileName}${this.fileDirty ? '（Ctrl+S でファイルに保存）' : ''}` : 'この端末に自動で保存しています';
@@ -200,6 +207,7 @@ export class App {
   scheduleSave() {
     if (this.sandbox) return;
     this.transient = false;
+    this.collab?.changed(); // 共同編集：直した所を送る
     this.pendingSave = true;
     clearTimeout(this.saveTimer); this.saveTimer = setTimeout(() => { this.pendingSave = false; this.save(); }, prefs.get('saveDelay') * 1000);
     this.updateSaveState();
@@ -280,6 +288,7 @@ export class App {
     if (mk && st.mode === 'input') ids.push(mk.id);
     this.view.highlight(ids);
     this.view.markNotes(mk);
+    if (this.collab) { this.collab.paint(); this.collab.tell(); }
   }
 
   rangeStaves(sel) {
@@ -293,8 +302,8 @@ export class App {
     const st = this.state;
     this.ribbon?.update();
     document.querySelectorAll('#statusbar [data-arr]').forEach(b => b.classList.toggle('on', b.dataset.arr === this.viewOpts.arrange));
-    document.getElementById('btnUndo').disabled = !this.history.canUndo;
-    document.getElementById('btnRedo').disabled = !this.history.canRedo;
+    document.getElementById('btnUndo').disabled = !(this.collab?.on ? this.collab.s : this.history).canUndo;
+    document.getElementById('btnRedo').disabled = !(this.collab?.on ? this.collab.s : this.history).canRedo;
     document.body.classList.toggle('mode-input', st.mode === 'input');
     this.piano?.update();
     if (st.mode === 'input') { this.view.pagesEl.style.cursor = ''; this.view.hover(null); }
@@ -391,7 +400,9 @@ export class App {
 
   // ───────── 編集の共通処理 ─────────
   edit(label, fn) {
+    if (this.collab?.blocked()) return false;
     const before = JSON.stringify({ score: this.score, caret: this.state.caret, sel: this.state.sel });
+    if (this.collab?.on) this.editBefore = structuredClone({ caret: this.state.caret, sel: this.state.sel });
     let r;
     try { r = fn(); } catch (e) { console.error(e); this.toast('エラー：' + e.message); this.score = JSON.parse(before).score; this.relayout(); return; }
     if (r === false) return r;
@@ -405,6 +416,7 @@ export class App {
   }
   undo() {
     if (this.tools.rec.active) return;
+    if (this.collab?.on) return this.collab.step(false); // 共同編集では、自分の変更だけを戻す
     const r = this.history.undo({ score: this.score, caret: this.state.caret, sel: this.state.sel });
     if (!r) return;
     this.score = r.score; this.state.caret = r.caret; this.state.sel = r.sel;
@@ -412,6 +424,7 @@ export class App {
   }
   redo() {
     if (this.tools.rec.active) return;
+    if (this.collab?.on) return this.collab.step(true);
     const r = this.history.redo({ score: this.score, caret: this.state.caret, sel: this.state.sel });
     if (!r) return;
     this.score = r.score; this.state.caret = r.caret; this.state.sel = r.sel;
@@ -1634,6 +1647,7 @@ export class App {
   bindPointer() {
     const pagesEl = document.getElementById('pages');
     let drag = null;
+    this.dragging = () => !!drag; // 引っぱっている途中は、ほかの人の変更を画面に出すのを待つ
     // Apple Pencil で書くときはスクロールさせない（指はスクロール、ペンは入力）
     pagesEl.addEventListener('touchstart', (e) => {
       const t = e.touches[0];

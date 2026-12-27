@@ -82,6 +82,7 @@ export class Guide {
   setup(lesson) {
     const a = this.app, st = a.state;
     a.home.el.hidden = true; document.body.classList.remove('home-open');
+    a.collab?.demoEnd();
     a.score = (SAMPLES[lesson.score] || SAMPLES.blank)(lesson.opt || {});
     E.dropRedundant(a.score);
     a.docId = 'guide'; a.fileHandle = a.fileName = null; a.fileDirty = false; a.transient = true;
@@ -116,6 +117,7 @@ export class Guide {
     this.stop();
     if (!k) return;
     this.keep = null;
+    a.collab?.demoEnd();
     if (a.player.playing) a.player.stop();
     if (a.live?.active) a.live.stop();
     if (a.tools?.rec.active) a.tools.stopRec();

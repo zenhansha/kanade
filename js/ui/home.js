@@ -10,6 +10,7 @@ import { latestVersion, isNewer, reloadFresh } from '../update.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const sv = (d) => `<svg viewBox="0 0 24 24" class="lsvg"><path d="${d}"/></svg>`;
 const NAV_I = {
+  user: sv('M12 12a4 4 0 1 0-.1 0M4 21c0-4.5 3.2-7 8-7s8 2.5 8 7'), shared: sv('M7 11a3 3 0 1 0-.1 0M17 11a3 3 0 1 0-.1 0M2 20c0-4 2-6 5-6s5 2 5 6M14 14.6c.9-.4 1.9-.6 3-.6 3 0 5 2 5 6'),
   back: sv('M15 5l-7 7 7 7'), home: sv('M3 11l9-7 9 7v9h-6v-6H9v6H3z'), new: sv('M6 3h9l4 4v14H6zM15 3v4h4M12 11v6M9 14h6'),
   open: sv('M3 7h6l2 2h10v10H3zM3 7V5h6'), info: sv('M12 3a9 9 0 1 0 .1 0M12 11v6M12 7.5v.5'), save: sv('M5 3h11l3 3v15H5zM8 3v6h8V3M8 21v-7h8v7'),
   saveAs: sv('M5 3h11l3 3v8M8 3v6h8V3M5 3v18h7M16 16l2 2 4-4'), exp: sv('M12 3v12M7 8l5-5 5 5M4 15v6h16v-6'), print: sv('M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z'),
@@ -86,13 +87,14 @@ export class Home {
         ${nav('home', 'ホーム', 'home')}${nav('new', '新規', 'new')}${nav('open', '開く', 'open')}
         ${cb ? `<hr>${nav('info', '情報', 'info')}<button class="hn" data-act="save">${NAV_I.save}<span>保存</span></button><button class="hn" data-act="saveAs">${NAV_I.saveAs}<span>${canPickFiles ? '名前を付けて保存' : 'ファイルに書き出す'}</span></button>${nav('export', '書き出し', 'exp')}<button class="hn" data-act="print">${NAV_I.print}<span>印刷 / PDF</span></button><button class="hn" data-act="close">${NAV_I.close}<span>閉じる</span></button>` : ''}
         <div class="hm-sp"></div>
-        ${nav('learn', '使い方', 'help')}${nav('news', '新機能', 'news')}${nav('options', '環境設定', 'opt')}
+        ${nav('account', 'アカウント', 'user')}${nav('learn', '使い方', 'help')}${nav('news', '新機能', 'news')}${nav('options', '環境設定', 'opt')}
       </aside>
       <main class="hm-main" id="hmMain">${this.pageHtml()}</main>
       ${this.verHtml()}
     </div>`;
     this.fillThumbs();
     this.checkVersion();
+    if (this.page === 'account') a.collab.bind(this.el.querySelector('#hmMain'));
     if (this.page === 'options') a.settings.bind(this.el.querySelector('#hmMain'));
     else a.settings?.stopRec();
     void a;
@@ -129,11 +131,13 @@ export class Home {
       case 'new': return `<h1>新規</h1><p class="hm-lead">テンプレートを選ぶと、楽器・拍子・調を決める画面が開きます。</p>${this.tmplHtml(TEMPLATES.length)}`;
       case 'open': return `<h1>開く</h1>
         <div class="hm-open"><button class="hbtn primary" data-act="pick">${NAV_I.open}<span>${canPickFiles ? 'PC のファイルを開く…' : '「ファイル」から開く…'}</span></button>
+        <button class="hbtn" data-act="joinLink">${NAV_I.shared}<span>リンクで参加…</span></button>
         <p>.kanade・MusicXML（.musicxml / .xml / .mxl・Finale から）・MIDI（.mid）。${canPickFiles ? 'ウィンドウにファイルをドラッグ＆ドロップしても開けます。' : ''}</p></div>
         ${this.docsHtml('この端末の楽譜（自動保存）')}`;
       case 'info': return this.infoHtml();
       case 'export': return this.exportHtml();
       case 'options': return this.app.settings.html();
+      case 'account': return this.app.collab.html();
       case 'learn': return this.app.learn.html();
       case 'news': return this.app.learn.newsHtml();
       default: return `<h1>${greet()}</h1>
@@ -162,9 +166,9 @@ export class Home {
     if (!docs.length) return `<p class="hm-empty">${q ? '見つかりません' : 'まだ楽譜がありません。上のテンプレートから作ってみましょう。'}</p>`;
     const cur = this.canBack ? this.app.docId : null;
     if (this.listMode === 'list') {
-      return `<div class="hm-list"><div class="hl-h"><span>名前</span><span>更新</span><span>パート</span><span></span></div>${docs.map(d => `<div class="hl-r${d.id === cur ? ' cur' : ''}" data-doc="${d.id}"><span class="hl-n">${d.pinned ? `<i class="pin">${NAV_I.pin}</i>` : ''}<b>${esc(d.title || '無題')}</b>${d.fileName ? `<small>${esc(d.fileName)}</small>` : ''}</span><span>${ago(d.updated)}</span><span>${esc(d.summary || '')}</span><button class="tb icon" data-more="${d.id}" title="その他">${NAV_I.more}</button></div>`).join('')}</div>`;
+      return `<div class="hm-list"><div class="hl-h"><span>名前</span><span>更新</span><span>パート</span><span></span></div>${docs.map(d => `<div class="hl-r${d.id === cur ? ' cur' : ''}" data-doc="${d.id}"><span class="hl-n">${d.pinned ? `<i class="pin">${NAV_I.pin}</i>` : ''}${d.collabId ? `<i class="pin" title="共有中">${NAV_I.shared}</i>` : ''}<b>${esc(d.title || '無題')}</b>${d.fileName ? `<small>${esc(d.fileName)}</small>` : ''}</span><span>${ago(d.updated)}</span><span>${esc(d.summary || '')}</span><button class="tb icon" data-more="${d.id}" title="その他">${NAV_I.more}</button></div>`).join('')}</div>`;
     }
-    return `<div class="hm-grid">${docs.map(d => `<div class="dcard${d.id === cur ? ' cur' : ''}" data-doc="${d.id}"><div class="dc-th" data-th="${d.id}" data-up="${d.updated}"></div><div class="dc-b"><b>${d.pinned ? `<i class="pin">${NAV_I.pin}</i>` : ''}${esc(d.title || '無題')}</b><small>${ago(d.updated)}${d.summary ? ' · ' + esc(d.summary) : ''}</small></div><button class="tb icon dc-more" data-more="${d.id}" title="その他">${NAV_I.more}</button></div>`).join('')}</div>`;
+    return `<div class="hm-grid">${docs.map(d => `<div class="dcard${d.id === cur ? ' cur' : ''}" data-doc="${d.id}"><div class="dc-th" data-th="${d.id}" data-up="${d.updated}"></div><div class="dc-b"><b>${d.pinned ? `<i class="pin">${NAV_I.pin}</i>` : ''}${d.collabId ? `<i class="pin" title="共有中">${NAV_I.shared}</i>` : ''}${esc(d.title || '無題')}</b><small>${ago(d.updated)}${d.summary ? ' · ' + esc(d.summary) : ''}</small></div><button class="tb icon dc-more" data-more="${d.id}" title="その他">${NAV_I.more}</button></div>`).join('')}</div>`;
   }
   renderDocs() { const el = this.el.querySelector('#hmDocs'); if (el) { el.innerHTML = this.docsInner(); this.fillThumbs(); } }
 
@@ -246,6 +250,7 @@ export class Home {
   async onClick(e) {
     const a = this.app;
     if (a.learn.onClick(e)) return;
+    if (this.page === 'account' && a.collab.onClick(e)) return;
     const nv = e.target.closest('[data-nav]');
     if (nv) { this.page = nv.dataset.nav; return this.render(); }
     const more = e.target.closest('[data-more]');
@@ -263,6 +268,7 @@ export class Home {
       case 'back': return this.hide();
       case 'wizard': return a.dialogs.newScore();
       case 'pick': return a.openFileDialog();
+      case 'joinLink': return a.collab.openJoin();
       case 'save': await a.saveToFile(); return this.render();
       case 'saveAs': await a.saveToFile(true); return this.render();
       case 'print': this.hide(); return a.print();
@@ -304,13 +310,13 @@ export class Home {
     a.dialogs.menu(anchor, [
       { head: esc(d.title || '無題') },
       { label: '開く', run: () => this.openDoc(id) },
-      { label: '名前の変更…', run: () => a.dialogs.ask('名前の変更', '楽譜のタイトル', d.title || '', async (v) => { if (!v) return; await this.patchDoc(id, (doc) => { doc.title = v; doc.score.meta.title = v; }); if (id === a.docId) { a.score.meta.title = v; a.updateTitle(); } }) },
+      { label: '名前の変更…', run: () => a.dialogs.ask('名前の変更', '楽譜のタイトル', d.title || '', async (v) => { if (!v) return; await this.patchDoc(id, (doc) => { doc.title = v; doc.score.meta.title = v; }); if (id === a.docId) { if (a.collab?.on) a.edit('名前の変更', () => { a.score.meta.title = v; }); else a.score.meta.title = v; a.updateTitle(); } }) },
       { label: '複製を作る', run: async () => { const doc = await storage.get(id); if (!doc) return; const sc = JSON.parse(JSON.stringify(doc.score)); sc.meta.title = (sc.meta.title || '無題') + ' のコピー'; await storage.put({ id: storage.newId(), title: sc.meta.title, updated: Date.now(), score: sc }); this.docs = await storage.list(); this.render(); a.toast('複製しました'); } },
       { label: d.pinned ? 'ピン留めを外す' : 'ピン留め（いちばん上に）', run: () => this.patchDoc(id, (doc) => { doc.pinned = !doc.pinned; }, true) },
       '-',
       { label: '削除…', run: async () => {
         if (this.canBack && id === a.docId) return a.toast('開いている楽譜は削除できません（「閉じる」してから）');
-        if (!confirm(`「${d.title || '無題'}」を削除しますか？（元に戻せません）`)) return;
+        if (!confirm(d.collabId ? `「${d.title || '無題'}」を、この端末から削除しますか？\n共有は続いているので、リンクか「アカウント」の一覧から、また開けます。\n共有ごと終わらせたいときは、楽譜を開いて「共有」→「共有をやめる」を押してください。` : `「${d.title || '無題'}」を削除しますか？（元に戻せません）`)) return;
         await storage.remove(id); this.docs = await storage.list(); this.render();
       } },
     ]);

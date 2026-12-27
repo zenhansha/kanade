@@ -38,7 +38,7 @@ export class Tools {
   }
   rangeLabel(rg) {
     const n = rg.staves.length;
-    return `${a.mname(rg.m1, rg.m2)}・${n}段`;
+    return `${this.app.mname(rg.m1, rg.m2)}・${n}段`;
   }
   mass(label, fn, needSel = false) {
     const rg = this.range(needSel);

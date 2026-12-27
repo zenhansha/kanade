@@ -19,6 +19,7 @@ export const KEY_CMDS = [
   { id: 'homeScreen', g: 'ファイル', ja: 'ホーム画面', keys: [], run: (a) => a.home.show('backstage') },
   { id: 'prefs', g: 'ファイル', ja: '環境設定', keys: ['Ctrl+,'], run: (a) => a.home.show('options') },
   { id: 'search', g: '画面', ja: '操作や記号を検索', keys: ['Ctrl+K'], run: (a) => a.ribbon.openSearch() },
+  { id: 'share', g: '画面', ja: '共有して一緒に編集', keys: [], run: (a) => a.collab.open() },
   { id: 'help', g: '画面', ja: '使い方・ショートカット', keys: ['F1', '?'], run: (a) => a.learn.open('find') },
   { id: 'ribbon', g: '画面', ja: 'リボンをたたむ / 広げる', keys: ['Ctrl+F1'], run: (a) => a.ribbon.setCollapsed(!document.body.classList.contains('rb-collapsed')) },
   { id: 'palette', g: '画面', ja: '記号パレット', keys: ['F9'], run: (a) => a.ribbon.togglePanel() },

@@ -205,6 +205,23 @@ export const MORE_LESSONS = [
   { id: 'retrograde', ch: 'tools', title: '後ろから逆に並べる（逆行）', desc: '選んだメロディーを、後ろから順に並べ直します。', kw: '逆行 逆 反対 後ろから レトログレード', score: 'melody', tab: 'tools', done: '',
     steps: [S.meas(0, '始まりの小節を選びます', ''), S.meas2(0, 1, '終わりの小節を選びます', ''), S.cmd('retro', '「逆行」を{tap}します', '', D.changed)] },
 
+  // ───────── 一緒に編集する（練習では、サーバーにつながず、友だちが来たように見せる） ─────────
+  { id: 'share', ch: 'share', since: '19.0.0', title: '友だちと一緒に編集する', desc: 'リンクを送るだけで、別の iPad や PC から同じ楽譜を同時に直せます。', kw: '共有 共同編集 一緒に 同時 リンク 招待 QRコード 送る 友だち コラボ シェア', score: 'melody', done: 'ネットが切れても編集は続けられます。つながったときに、自動で合わさります。',
+    steps: [{ t: '上のバーの、人の形のボタンを{tap}します', m: '', at: '#btnShare', done: D.dlg('共有して') }, S.info('リンクをもらった人が、何をできるかを選びます', '「だれでも直せる」なら、相手はアカウントがなくても参加できます。あとから変えられます。', '#clPick'),
+      S.btn('共有を始める', '「共有を始める」を{tap}します', '', (a) => !!a.collab.demo?.shared), S.btn('コピー', 'リンクをコピーして、友だちに送ります', 'となりの「QRコード」なら、相手のカメラで映すだけで開けます。', (a) => a.collab.copied), S.btn('閉じる', '窓を閉じて、待ちます', '', D.noDlg),
+      S.info('友だちが入ってきました', '顔のしるしが出ます。{tap}すると、その人のいる場所へ飛べます。', ['#peers', '#btnShare'], { prep: (a) => { a.collab.demoFriend(); a.collab.demoAt(1); } }), S.info('色の付いた四角が、友だちのいる所です', '名前も出るので、同じ所を直してしまうのを防げます。', { meas: [1] }),
+      S.info('友だちが直すと、すぐ変わります', '1つ目の音が、高いドになりました。', { note: [1, 0] }, { prep: (a) => a.collab.demoEdit(1) }), S.end('「元に戻す」で戻るのは、自分が直した所だけ', '友だちが直した所は、消えません。')] },
+  { id: 'share-join', ch: 'share', since: '19.0.0', title: 'もらったリンクで参加する', desc: '送られてきたリンクから、友だちの楽譜を一緒に編集します。', kw: '参加 リンク 共有 開く もらった 入る', score: 'melody', done: 'リンクをそのまま{tap}しても、同じように参加できます。',
+    steps: [{ t: '家のボタンで、ホームを開きます', m: 'リンクを{tap}したら Safari などのブラウザで開いてしまうとき（ホーム画面に追加した KANADE で開きたいとき）は、このやり方を使います。', at: '#btnHome', done: (a) => a.home.visible }, { t: '「開く」を{tap}します', m: '', at: 'nav:open', done: (a) => a.home.page === 'open' },
+      { t: '「リンクで参加」を{tap}します', m: '', at: '#home [data-act="joinLink"]', done: D.dlg('リンクで参加') }, S.info('もらったリンクを、ここに貼り付けます', '最後の文字まで、全部コピーしてください。', '#clLink'), S.info('名前を書いて「参加する」を押すと、開きます', '名前は、一緒に編集する人に見えます。今開いている楽譜は、保存されてから切り替わります。', ['#clName', '.dialog .cl-me'])] },
+  { id: 'share-old', ch: 'share', since: '19.0.0', title: '共有の楽譜を、前の版に戻す', desc: 'だれかがまちがえて消してしまっても、前の楽譜に戻せます。', kw: '前の版 履歴 戻す 復元 消えた バージョン 間違えた 共有', score: 'melody', setup: (a) => a.collab.demoOops(1), done: '「前の版」は、直している間は10分ごとに残ります。',
+    steps: [S.info('友だちが、まちがえて2小節目を消してしまいました', '', { meas: [1] }), { t: '「共有」を{tap}します', m: '', at: '#btnShare', done: D.dlg('共有') }, S.btn('前の版', '「前の版」を開きます', '', (a) => !!document.querySelector('#clVer')), S.btn('見る', '戻したい時刻の「見る」を{tap}します', 'まだ戻りません。中身を確かめられます。', D.dlg('の楽譜')),
+      S.btn('この版に戻す', '「この版に戻す」を{tap}します', '全員の楽譜が戻ります。戻したあとに「元に戻す」を押せば、取り消せます。', D.both(D.changed, D.noDlg)), S.end('2小節目が戻りました', 'そのあとに直した所も、その時刻の形に戻ります。残したい所があるときは、「別の楽譜として開く」で開いて、そこからコピーすることもできます。')] },
+  { id: 'account', ch: 'share', since: '19.0.0', title: 'アカウントを作る', desc: 'なくても使えます。作ると、共有した楽譜をどの端末からでも開けて、ID で招待し合えます。', kw: 'アカウント ログイン 登録 ID パスワード 招待 別の端末 Google Microsoft Apple', score: 'melody', done: '招待された楽譜も、この画面の「共有の楽譜」に出ます。',
+    steps: [{ t: '家のボタンで、ホームを開きます', m: '', at: '#btnHome', done: (a) => a.home.visible }, { t: '「アカウント」を{tap}します', m: '', at: 'nav:account', done: (a) => a.home.page === 'account' }, S.btn('新しく作る', '「新しく作る」を{tap}します', '', (a) => a.collab.acTab === 'up'),
+      S.info('名前と ID を決めます', '名前は、一緒に編集する人に見えます。ID は招待に使います。本名やメールアドレスは避けてください。', '#acForm [name="login"]'), S.info('パスワードは8文字以上。ほかで使っていないものに', '作ると「復元コード」が1回だけ出ます。パスワードを忘れたときに要るので、紙などに控えてください。', '#acForm [name="pw"]'),
+      S.end('共有の窓の「人」で、ID を入れて招待できます', '招待した人だけが開ける楽譜も作れます。人ごとに「直せる」「見るだけ」も選べます。')] },
+
   // ───────── ファイル ─────────
   { id: 'open-file', ch: 'file', title: 'ほかのアプリの楽譜や MIDI を開く', desc: 'Finale や MuseScore の MusicXML、MIDI ファイルを読み込みます。', kw: '開く 読み込む インポート MusicXML MIDI Finale MuseScore 取り込み', score: 'melody', done: 'Finale では「ファイル → 書き出し → MusicXML」で保存してから開きます。',
     steps: [{ t: '家のボタンで、ホームを開きます', m: '', at: '#btnHome', done: (a) => a.home.visible }, { t: '「開く」を{tap}します', m: '', at: 'nav:open', done: (a) => a.home.page === 'open' }, S.info('ここから、ファイルを選びます', '.musicxml・.xml・.mxl・.mid・.kanade が開けます。{touch:|ウィンドウに、ファイルを引っぱってきて離しても開けます。}', '#home [data-act="pick"]'), S.info('前に作った楽譜は、下に並んでいます', '自動で保存されたものです。右の「…」で、名前の変更や複製もできます。', '#home #hmDocs')] },

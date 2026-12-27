@@ -16,6 +16,7 @@
 <link rel="preload" href="fonts/Bravura.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/learn.css">
+<link rel="stylesheet" href="css/collab.css">
 </head>
 <body>
 <div id="app">
@@ -30,6 +31,8 @@
       <button class="tb search" id="btnSearch" title="操作や記号を検索（Ctrl+K）"><svg viewBox="0 0 24 24"><path d="M11 4a7 7 0 1 0 .1 0M21 21l-5-5"/></svg><span>検索</span></button>
       <button class="tb icon" id="btnUndo" title="元に戻す（Ctrl+Z）"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
       <button class="tb icon" id="btnRedo" title="やり直し（Ctrl+Y）"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+      <button class="peers" id="peers" hidden></button>
+      <button class="tb share" id="btnShare"></button>
       <div class="sep"></div>
       <button class="tb icon" id="btnRewind" title="先頭へ"><svg viewBox="0 0 24 24"><path d="M6 5v14"/><path d="m18 5-9 7 9 7z" class="fill"/></svg></button>
       <button class="tb icon rec" id="btnRec" title="リアルタイム入力（HyperScribe）"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" class="fill"/></svg></button>

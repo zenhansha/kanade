@@ -1,0 +1,22 @@
+# 前に置いた Caddy（HTTPS の受け口）と同じネットワークに入る。外には直接ポートを開けない
+name: kanade
+services:
+  kanade:
+    build: { context: .., dockerfile: server/Dockerfile }
+    container_name: kanade
+    restart: unless-stopped
+    mem_limit: 320m
+    environment:
+      ORIGINS: https://zenhansha.github.io
+      BASE_URL: https://kanade.152-70-104-86.sslip.io
+      TRUST_PROXY: "1"
+      MAX_DISK_GB: "4"
+    env_file: [{ path: .env, required: false }]   # Google・Microsoft・Apple の鍵（README を見る）
+    volumes: [kanade-data:/data]
+    networks: [web]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging: { options: { max-size: 5m, max-file: "2" } }
+volumes: { kanade-data: {} }
+networks: { web: { external: true, name: deploy_default } }
