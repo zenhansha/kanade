@@ -165,6 +165,15 @@ export function measureAttrs(score) {
   return out;
 }
 
+// 小節番号の数え方：弱起（曲の頭の短い小節）は数えず、その次が第1小節。m は 0 から始まる並び順
+export const measureNo = (score, m) => m + (score.measures[0]?.pickup ? 0 : 1);
+export const measureIndex = (score, no) => no - (score.measures[0]?.pickup ? 0 : 1);
+export function measureName(score, m1, m2 = m1) {
+  const n1 = measureNo(score, m1), n2 = measureNo(score, m2);
+  if (n1 < 1) return n2 < 1 ? '弱起の小節' : `弱起〜第${n2}小節`;
+  return n1 === n2 ? `第${n1}小節` : `第${n1}〜${n2}小節`;
+}
+
 // その譜表・小節で有効な音部記号
 // 小節の頭の音部記号は sm.clef、小節の途中で変えたものは sm.clefs = [{ t（小節の頭からのティック）, clef }]（t の早い順）
 export function clefAt(staff, mi) {

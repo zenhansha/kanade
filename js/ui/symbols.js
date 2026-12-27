@@ -131,7 +131,7 @@ function setEnding(a, n) {
     const ms = a.score.measures[m];
     if (ms.ending && ms.ending.nums[0] === n && ms.ending.len === len) { delete ms.ending; off = true; } else added = putEnding(a.score, m, [n], len);
   });
-  a.toast(off ? 'カッコを外しました' : `${n}番カッコを付けました` + (added != null ? `（第${added + 1}小節の終わりに :| も付けました）` : ''), 2600);
+  a.toast(off ? 'カッコを外しました' : `${n}番カッコを付けました` + (added != null ? `（${a.mname(added)}の終わりに :| も付けました）` : ''), 2600);
 }
 // 選んだ小節を1番カッコ、すぐ後ろの同じ数の小節を2番カッコに。:| もいっしょに付ける
 export function setEndings12(a) {
@@ -143,7 +143,7 @@ export function setEndings12(a) {
     putEnding(a.score, m, [1], len);
     putEnding(a.score, m + len, [2], len);
   });
-  a.toast(`第${m + 1}${len > 1 ? `〜${m + len}` : ''}小節が1番、その次が2番のカッコになりました（再生もこの順番）`, 3000);
+  a.toast(`${a.mname(m, m + len - 1)}が1番、その次が2番のカッコになりました（再生もこの順番）`, 3000);
 }
 function toggleMeas(a, key, which) {
   const s = a.state.sel;

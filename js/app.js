@@ -1,5 +1,5 @@
 // アプリ本体：状態（楽譜・カーソル・選択・入力設定）を持ち、操作を楽譜に反映して再描画する
-import { createScore, measureAttrs, INST, clefInfo, staffList, clefAt, clefAtTick, measureRest, newId } from './core/score.js';
+import { createScore, measureAttrs, INST, clefInfo, staffList, clefAt, clefAtTick, measureRest, newId, measureName, measureIndex } from './core/score.js';
 import { rebar } from './core/rebar.js';
 import * as E from './core/edit.js';
 import * as K from './core/marks.js';
@@ -309,11 +309,11 @@ export class App {
     const parts = [];
     const part = this.score.parts[st.mode === 'input' ? st.caret.p : (this.selLoc()?.p ?? 0)];
     if (this.tools?.rec.active) {
-      parts.push(`● 録音中 · ${this.score.parts[this.tools.rec.o.p]?.name || ''} · 第${this.tools.rec.where() + 1}小節`, 'スペース / Esc / ■ で止めて楽譜にする');
+      parts.push(`● 録音中 · ${this.score.parts[this.tools.rec.o.p]?.name || ''} · ${this.mname(this.tools.rec.where())}`, 'スペース / Esc / ■ で止めて楽譜にする');
     } else if (st.mode === 'input') {
       const c = st.caret;
       const beat = A[c.m] ? 1 + c.t / ((TPQ * 4) / A[c.m].time.beatType) : 1;
-      parts.push(`入力モード · ${part?.name || ''} · 第${c.m + 1}小節 ${+beat.toFixed(2)}拍目 · 声部${st.voice + 1}`);
+      parts.push(`入力モード · ${part?.name || ''} · ${this.mname(c.m)} ${+beat.toFixed(2)}拍目 · 声部${st.voice + 1}`);
       parts.push(`${TYPE_JA[st.dur.type]}${st.dur.dots ? '（付点）' : ''}${st.rest ? '・休符' : ''}${st.chord ? '・和音' : ''}${st.grace ? '・装飾音符' : ''}${st.openSpan ? '・' + K.SPANS[st.openSpan.k].ja.replace(/（.*/, '') + 'を入力中' : ''}`);
     } else if (st.sel?.kind === 'event' && st.sel.to) {
       parts.push(`選択：音符 ${this.eventSpanIds(st.sel.id, st.sel.to).length} 個（Shift+←→ で広げる）· S でスラー、< > で松葉`);
@@ -321,7 +321,7 @@ export class App {
       const f = E.findEvent(this.score, st.sel.id);
       if (f) {
         const desc = f.ev.rest ? '休符' : f.ev.notes.map(n => `${pitchName(n)}（${STEP_JA[n.step]}${n.alter > 0 ? '♯'.repeat(n.alter) : n.alter < 0 ? '♭'.repeat(-n.alter) : ''}）`).join(' + ');
-        parts.push(`選択：${part?.name || ''} 第${f.m + 1}小節 · ${desc} · ${TYPE_JA[f.ev.type]}${f.ev.dots ? '（付点）' : ''}`);
+        parts.push(`選択：${part?.name || ''} ${this.mname(f.m)} · ${desc} · ${TYPE_JA[f.ev.type]}${f.ev.dots ? '（付点）' : ''}`);
       }
     } else if (st.sel?.kind === 'lasso') {
       parts.push(this.lasso.placing ? '置きたい所をタップしてください（Esc でやめる）' : this.lasso.addNext ? '足したいものを囲んでください（今の選択に足します）'
@@ -332,7 +332,7 @@ export class App {
       const how = isSpan ? (fine ? ' · ←→ で終わり、Shift+←→ で始まりを動かす' : ' · 長押しで長さを変える') : ty === 'art' ? '' : fine ? ' · ダブルクリック（Enter）で編集' : ' · ダブルタップで編集';
       parts.push(`選択：${this.markName(st.sel.ref)}${how} · ${fine ? 'Delete で削除' : '長押しで削除など'}`);
     } else if (st.sel?.kind === 'range') {
-      parts.push(`範囲選択：第${st.sel.m1 + 1}〜${st.sel.m2 + 1}小節`);
+      parts.push(`範囲選択：${this.mname(st.sel.m1, st.sel.m2)}`);
     } else parts.push('選択モード');
     document.getElementById('status').textContent = parts.join('　');
     const mouse = matchMedia('(pointer: fine)').matches;
@@ -919,18 +919,18 @@ export class App {
   markName(ref) {
     if (ref.type === 'attr') {
       const A = this.L.attrs[ref.m] || this.L.attrs[0];
-      const at = `第${ref.m + 1}小節から`;
+      const at = `${this.mname(ref.m)}から`;
       if (ref.what === 'key') return `調号（${keyNameJa(A.fifths)}・${at}）`;
       if (ref.what === 'time') return `拍子記号（${A.time.symbol === 'common' ? 'C' : A.time.symbol === 'cut' ? '¢' : A.time.beats + '/' + A.time.beatType}・${at}）`;
       const c = clefAtTick(this.score.parts[ref.p].staves[ref.s], ref.m, ref.t || 0);
-      return `音部記号（${CLEFS[c]?.ja || c}・${ref.t ? `第${ref.m + 1}小節の${this.dialogs.beatName(ref.m, ref.t)}から` : at}）`;
+      return `音部記号（${CLEFS[c]?.ja || c}・${ref.t ? `${this.mname(ref.m)}の${this.dialogs.beatName(ref.m, ref.t)}から` : at}）`;
     }
     if (ref.type === 'art') return `${K.ARTICS[ref.a]?.ja || '記号'}（音符の記号）`;
     if (ref.type === 'lyr') { const f = E.findEvent(this.score, ref.id); return `歌詞「${f?.ev.lyr?.[ref.verse]?.t || ''}」（${ref.verse + 1}番）`; }
-    if (ref.type === 'meas') return { ending: 'カッコ（1番・2番）', segno: 'セーニョ', coda: 'コーダ', fine: 'Fine', toCoda: 'To Coda', jump: K.JUMPS[this.score.measures[ref.m]?.jump]?.text || 'D.C./D.S.', reh: '練習番号', tempo: 'テンポ' }[ref.what] + `（第${ref.m + 1}小節）`;
+    if (ref.type === 'meas') return { ending: 'カッコ（1番・2番）', segno: 'セーニョ', coda: 'コーダ', fine: 'Fine', toCoda: 'To Coda', jump: K.JUMPS[this.score.measures[ref.m]?.jump]?.text || 'D.C./D.S.', reh: '練習番号', tempo: 'テンポ' }[ref.what] + `（${this.mname(ref.m)}）`;
     if (ref.type === 'stext') return `システムテキスト「${this.score.measures[ref.m]?.stext?.[ref.idx]?.text || ''}」`;
     const sm = this.score.parts[ref.p]?.staves[ref.s]?.measures[ref.m];
-    if (ref.type === 'span') { const sp = sm?.spans?.[ref.idx]; return sp ? K.SPANS[sp.k].ja.replace(/（.*/, '') + `（第${ref.m + 1}〜${ref.m + sp.dm + 1}小節）` : '線'; }
+    if (ref.type === 'span') { const sp = sm?.spans?.[ref.idx]; return sp ? K.SPANS[sp.k].ja.replace(/（.*/, '') + `（${this.mname(ref.m, ref.m + sp.dm)}）` : '線'; }
     const d = sm?.dirs?.[ref.idx];
     if (!d) return '記号';
     return d.k === 'dyn' ? `強弱記号 ${d.v}` : d.k === 'chord' ? `コードネーム ${d.text}` : d.k === 'fret' ? `フレット図 ${d.text}` : `文字「${d.text}」`;
@@ -1357,7 +1357,7 @@ export class App {
     this.loop = { m1, m2 };
     this.rampLoop = true;
     this.setSpeed(0.7);
-    this.toast(`第${m1 + 1}${m2 > m1 ? '〜' + (m2 + 1) : ''}小節を 70% からくり返します（スペースで止める）`, 3000);
+    this.toast(`${this.mname(m1, m2)}を 70% からくり返します（スペースで止める）`, 3000);
     this.togglePlay();
   }
   rewind() {
@@ -1558,7 +1558,7 @@ export class App {
     this.applyTheme();
   }
   applyTheme() { if (this.theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = this.theme; }
-  insertMeasureBefore() { const m = this.targetMeasure(); this.edit('小節の挿入', () => E.appendMeasures(this.score, 1, m)); this.toast(`第${m + 1}小節の前に1小節挿入しました`); }
+  insertMeasureBefore() { const m = this.targetMeasure(); this.edit('小節の挿入', () => E.appendMeasures(this.score, 1, m)); this.toast(`${this.mname(m)}の前に1小節挿入しました`); }
 
   // ───────── 画面のボタン ─────────
   bindTopbar() {
@@ -1947,7 +1947,7 @@ export class App {
     if (loc && r.type !== 'attr') items.push({ label: 'ここから音部記号を変える', kbd: '▸', run: sub(() => this.clefItems(this.clefTarget())) });
     if (loc) {
       const row = this.rowOf(loc.p, loc.s);
-      items.push({ label: `この小節（第${loc.m + 1}小節）のメニュー`, kbd: '▸', run: () => { this.selectMeasureAt(loc.m, row); this.dialogs.menu(pt, this.rangeItems(pt, this.state.sel)); } });
+      items.push({ label: `この小節（${this.mname(loc.m)}）のメニュー`, kbd: '▸', run: () => { this.selectMeasureAt(loc.m, row); this.dialogs.menu(pt, this.rangeItems(pt, this.state.sel)); } });
     }
     this.dialogs.menu(pt, items);
   }
@@ -1984,7 +1984,7 @@ export class App {
     }
     this.selectMeasureAt(h1.m, h1.r, h2.m, h2.r);
     const s = this.state.sel;
-    this.toast(s.m1 === s.m2 ? `第${s.m1 + 1}小節を選びました` : `第${s.m1 + 1}〜${s.m2 + 1}小節を選びました`);
+    this.toast(s.m1 === s.m2 ? `${this.mname(s.m1)}を選びました` : `${this.mname(s.m1, s.m2)}を選びました`);
   }
   selectEvent(id, to = null) {
     const f = E.findEvent(this.score, id);
@@ -1999,13 +1999,13 @@ export class App {
     const stf = this.score.parts[tg.p]?.staves[tg.s];
     if (!stf || stf.tabOf != null) return [{ head: 'TAB 譜には音部記号を置けません' }];
     const cur = clefAtTick(stf, tg.m, tg.t || 0);
-    const where = tg.t ? `第${tg.m + 1}小節の${this.dialogs.beatName(tg.m, tg.t)}から` : `第${tg.m + 1}小節の頭から`;
+    const where = tg.t ? `${this.mname(tg.m)}の${this.dialogs.beatName(tg.m, tg.t)}から` : `${this.mname(tg.m)}の頭から`;
     return [{ head: `音部記号（${where}）` }, ...Object.entries(CLEFS).filter(([k]) => k !== 'tab' && k !== 'percussion')
       .map(([k, c]) => ({ label: (k === cur ? '✓ ' : '') + c.ja, run: () => this.insertClef(k, tg) }))];
   }
   keyItems() {
     const m = this.targetMeasure(), cur = this.L.attrs[m]?.fifths ?? 0;
-    return [{ head: `調号（第${m + 1}小節から）` },
+    return [{ head: `調号（${this.mname(m)}から）` },
       ...Array.from({ length: 15 }, (_, i) => i - 7).map(f => ({ label: `${f === cur ? '✓ ' : ''}${f > 0 ? '♯' + f : f < 0 ? '♭' + -f : '±0'}　${keyNameJa(f)}`, run: () => this.insertKey(f) })),
       '-', { label: '音符も一緒に移調して変える…', run: () => this.dialogs.keySig() }];
   }
@@ -2014,7 +2014,7 @@ export class App {
     const name = (t) => t.symbol === 'common' ? 'C（4/4）' : t.symbol === 'cut' ? '¢（2/2）' : `${t.beats}/${t.beatType}`;
     const list = [[4, 4], [3, 4], [2, 4], [2, 2], [6, 8], [3, 8], [9, 8], [12, 8], [5, 4]].map(([beats, beatType]) => ({ beats, beatType }))
       .concat([{ beats: 4, beatType: 4, symbol: 'common' }, { beats: 2, beatType: 2, symbol: 'cut' }]);
-    return [{ head: `拍子（第${m + 1}小節から・音符は組み直す）` },
+    return [{ head: `拍子（${this.mname(m)}から・音符は組み直す）` },
       ...list.map(t => ({ label: (cur && name(cur) === name(t) ? '✓ ' : '') + name(t), run: () => this.insertTime(t) })),
       '-', { label: 'そのほかの拍子…', run: () => this.dialogs.timeSig() }];
   }
@@ -2045,7 +2045,7 @@ export class App {
     return [{ head: '選ぶ範囲' },
       ...(sel.m2 < last ? [{ label: '次の小節まで広げる', run: set(sel.m1, sel.m2 + 1, sel.r1, sel.r2) }] : []),
       ...(sel.m1 > 0 ? [{ label: '前の小節まで広げる', run: set(sel.m1 - 1, sel.m2, sel.r1, sel.r2) }] : []),
-      ...(sel.m1 !== sel.m2 ? [{ label: `第${sel.m1 + 1}小節だけにする`, run: set(sel.m1, sel.m1, sel.r1, sel.r2) }] : []),
+      ...(sel.m1 !== sel.m2 ? [{ label: `${this.mname(sel.m1)}だけにする`, run: set(sel.m1, sel.m1, sel.r1, sel.r2) }] : []),
       ...(sys ? [{ label: 'この段（行）の小節を全部', run: set(sys.ms[0], sys.ms[sys.ms.length - 1], sel.r1, sel.r2) }] : []),
       ...(sel.m2 < last ? [{ label: '曲の最後まで', run: set(sel.m1, last, sel.r1, sel.r2) }] : []),
       ...(rl > 0 && (sel.r1 > 0 || sel.r2 < rl) ? [{ label: '全部のパート（縦に全部）', run: set(sel.m1, sel.m2, 0, rl) }] : []),
@@ -2083,7 +2083,7 @@ export class App {
   // 小節を選んでいるときのメニュー
   rangeItems(pt, sel) {
     const sub = (fn) => () => this.dialogs.menu(pt, fn());
-    const what = sel.m1 === sel.m2 ? `第${sel.m1 + 1}小節` : `第${sel.m1 + 1}〜${sel.m2 + 1}小節`;
+    const what = sel.m1 === sel.m2 ? `${this.mname(sel.m1)}` : `${this.mname(sel.m1, sel.m2)}`;
     const row = this.L.rows[sel.r1];
     const who = sel.r1 === sel.r2 ? this.staffLabel(row.p, row.s) : `${sel.r2 - sel.r1 + 1}段`;
     const clefOk = this.L.rows.slice(sel.r1, sel.r2 + 1).some(x => this.score.parts[x.p]?.staves[x.s]?.tabOf == null);
@@ -2108,8 +2108,8 @@ export class App {
       { label: '拍子を変える', kbd: '▸', run: sub(() => this.timeItems()) },
       { label: 'テンポを変える…', run: () => this.dialogs.tempo() },
       '-',
-      { label: `${what}の前に1小節入れる`, run: () => { this.edit('小節の挿入', () => E.appendMeasures(this.score, 1, sel.m1)); this.toast(`第${sel.m1 + 1}小節の前に1小節入れました`); } },
-      { label: `${what}の後ろに1小節入れる`, run: () => { this.edit('小節の挿入', () => E.appendMeasures(this.score, 1, sel.m2 + 1)); this.toast(`第${sel.m2 + 1}小節の後ろに1小節入れました`); } },
+      { label: `${what}の前に1小節入れる`, run: () => { this.edit('小節の挿入', () => E.appendMeasures(this.score, 1, sel.m1)); this.toast(`${this.mname(sel.m1)}の前に1小節入れました`); } },
+      { label: `${what}の後ろに1小節入れる`, run: () => { this.edit('小節の挿入', () => E.appendMeasures(this.score, 1, sel.m2 + 1)); this.toast(`${this.mname(sel.m2)}の後ろに1小節入れました`); } },
       { label: `${what}を削除（全パート）`, run: () => this.dialogs.deleteMeasures() },
       '-',
       { label: `${what}を1番カッコ、その次を2番カッコにする`, run: () => setEndings12(this) },
@@ -2147,7 +2147,7 @@ export class App {
     const isNote = !f.ev.rest;
     const fst = this.score.parts[f.p].staves[f.s];
     const row = this.rowOf(f.p, f.s);
-    const at = `第${f.m + 1}小節の${this.dialogs.beatName(f.m, f.t)}`;
+    const at = `${this.mname(f.m)}の${this.dialogs.beatName(f.m, f.t)}`;
     const name = sel.to ? `音符 ${this.eventSpanIds(sel.id, sel.to).length} 個` : isNote ? (f.ev.notes.length > 1 ? '和音 ' : '音符 ') + f.ev.notes.map(n => n.drum ? '打楽器' : `${STEP_JA[n.step]}${n.alter > 0 ? '♯'.repeat(n.alter) : n.alter < 0 ? '♭'.repeat(-n.alter) : ''}${n.octave}`).join('・') : '休符';
     const voice = fst.measures[f.m]?.voices[f.v]?.filter(Boolean) || [];
     const items = [
@@ -2186,7 +2186,7 @@ export class App {
     if (fst.tabOf == null) {
       items.push('-');
       if (f.t) items.push({ label: 'この音符から音部記号を変える', kbd: '▸', run: sub(() => this.clefItems({ p: f.p, s: f.s, m: f.m, t: f.t })) });
-      items.push({ label: `第${f.m + 1}小節の頭から音部記号を変える`, kbd: '▸', run: sub(() => this.clefItems({ p: f.p, s: f.s, m: f.m, t: 0 })) });
+      items.push({ label: `${this.mname(f.m)}の頭から音部記号を変える`, kbd: '▸', run: sub(() => this.clefItems({ p: f.p, s: f.s, m: f.m, t: 0 })) });
     }
     items.push('-');
     if (isNote) items.push({ label: '符尾の向きを反転', kbd: 'Shift+X', run: () => this.flipStem() }, { label: '音程を重ねる', kbd: '▸', run: () => this.dialogs.menu(pt, [{ head: '音程を重ねる' }, ...[3, 4, 5, 6, 8].map(n => ({ label: `上に ${n === 8 ? 'オクターブ' : n + '度'}`, run: () => this.addInterval(n, 1) })), ...[3, 6, 8].map(n => ({ label: `下に ${n === 8 ? 'オクターブ' : n + '度'}`, run: () => this.addInterval(n, -1) }))]) });
@@ -2195,7 +2195,7 @@ export class App {
     if (isNote && this.score.parts[f.p].staves.some(x => x.tabOf != null)) items.push({ label: '弦の指定・チューニング（TAB）', kbd: '▸', run: () => this.tools.stringMenu(pt, this.score.parts[f.p]) });
     items.push({ label: '一括編集', kbd: '▸', run: sub(() => [{ head: '一括編集' }, ...this.tools.massItems()]) });
     items.push({ label: '記号パレットを開く', kbd: 'F9', run: () => this.ribbon.togglePanel(true) });
-    items.push('-', { label: `この小節（第${f.m + 1}小節）のメニュー`, kbd: '▸', run: () => { this.selectMeasureAt(f.m, row); this.dialogs.menu(pt, this.rangeItems(pt, this.state.sel)); } });
+    items.push('-', { label: `この小節（${this.mname(f.m)}）のメニュー`, kbd: '▸', run: () => { this.selectMeasureAt(f.m, row); this.dialogs.menu(pt, this.rangeItems(pt, this.state.sel)); } });
     this.dialogs.menu(pt, items);
   }
 
@@ -2347,7 +2347,7 @@ export class App {
       if (type === 'repeatBoth') { ms[m1].repeatStart = true; ms[m].repeatEnd = { times: 2 }; return; }
       if (!type || type === 'normal' || ms[m].barline === type) delete ms[m].barline; else ms[m].barline = type;
     });
-    this.toast(type === 'normal' ? '普通の小節線にしました' : (K.BARLINES[type]?.ja || { repeatStart: '反復の始まり', repeatEnd: '反復の終わり', repeatBoth: '反復（|: 〜 :|）' }[type] || '小節線') + `（第${m + 1}小節）`);
+    this.toast(type === 'normal' ? '普通の小節線にしました' : (K.BARLINES[type]?.ja || { repeatStart: '反復の始まり', repeatEnd: '反復の終わり', repeatBoth: '反復（|: 〜 :|）' }[type] || '小節線') + `（${this.mname(m)}）`);
   }
   // 音部記号・調号・拍子を、選んでいる小節（入力モードならカーソルの小節）から変える
   // 音部記号を変える場所。何を選んでいても、その場所から：
@@ -2378,12 +2378,12 @@ export class App {
       }
     });
     this.setLastPitchForStaff();
-    this.toast(`${CLEFS[clef]?.ja || '音部記号'}（第${tg.m + 1}小節${tg.t ? 'の' + this.dialogs.beatName(tg.m, tg.t) : ''}から）`);
+    this.toast(`${CLEFS[clef]?.ja || '音部記号'}（${this.mname(tg.m)}${tg.t ? 'の' + this.dialogs.beatName(tg.m, tg.t) : ''}から）`);
   }
   insertKey(fifths) {
     const m = this.targetMeasure();
     this.edit('調号の変更', () => E.setKey(this.score, m, fifths));
-    this.toast(`調号：${keyNameJa(fifths)}（第${m + 1}小節から）`);
+    this.toast(`調号：${keyNameJa(fifths)}（${this.mname(m)}から）`);
   }
   // 拍子の変更：音符は新しい小節線で組み直す（rebar = false なら今までどおり切り捨て）
   insertTime(time, rebarNotes = true) {
@@ -2393,13 +2393,13 @@ export class App {
     this.state.sel = null;
     this.state.caret = { ...this.state.caret, m: Math.min(this.state.caret.m, this.score.measures.length - 1), t: 0 };
     this.refreshOverlays(); this.updateUI();
-    this.toast(`拍子：${time.symbol === 'common' ? 'C' : time.symbol === 'cut' ? '¢' : time.beats + '/' + time.beatType}（第${m + 1}小節から${r ? `・${r.count}小節に組み直しました` : ''}）`, 2600);
+    this.toast(`拍子：${time.symbol === 'common' ? 'C' : time.symbol === 'cut' ? '¢' : time.beats + '/' + time.beatType}（${this.mname(m)}から${r ? `・${r.count}小節に組み直しました` : ''}）`, 2600);
   }
   // 練習番号（自動で A, B, C …）。同じ小節でもう一度押すと外す
   toggleRehearsal(text = null) {
     const m = this.targetMeasure();
     this.edit('練習番号', () => { const ms = this.score.measures[m]; if (ms.reh && !text) delete ms.reh; else ms.reh = text ? { text } : {}; });
-    this.toast(this.score.measures[m].reh ? `練習番号を付けました（第${m + 1}小節）` : '練習番号を外しました');
+    this.toast(this.score.measures[m].reh ? `練習番号を付けました（${this.mname(m)}）` : '練習番号を外しました');
   }
   // システムテキスト（全パートに出る文字。パート譜にも出る）
   addSystemText(text) {
@@ -2422,7 +2422,7 @@ export class App {
   setTempoMark(text, bpm, unit = 'quarter') {
     const m = this.targetMeasure();
     this.edit('テンポ', () => { this.score.measures[m].tempo = { bpm, ...(text ? { text } : {}), ...(unit !== 'quarter' ? { unit } : {}) }; });
-    this.toast(`テンポ：${text ? text + ' ' : ''}${bpm}（第${m + 1}小節から）`);
+    this.toast(`テンポ：${text ? text + ' ' : ''}${bpm}（${this.mname(m)}から）`);
   }
   // 小節の繰り返し記号（直前の小節をもう一度）
   toggleMeasureRepeat() {
@@ -2550,19 +2550,21 @@ export class App {
     const loc = this.state.mode === 'input' ? this.state.caret : this.selLoc();
     return loc ? { m1: loc.m, m2: loc.m, staves: [[loc.p, loc.s]] } : null;
   }
+  // 「第3小節」「第3〜5小節」「弱起の小節」のような呼び方
+  mname(m1, m2) { return measureName(this.score, m1, m2); }
   // 第◯小節へ移動（Ctrl+G）。練習番号（A, B …）でも
   gotoMeasure(v) {
     if (v == null) return this.dialogs.ask('小節へ移動', '小節番号（例：25）か練習番号（例：B）', '', (x) => x && this.gotoMeasure(x));
     const reh = K.rehearsalLabels(this.score);
     let m = Object.keys(reh).find(k => reh[k].toUpperCase() === String(v).trim().toUpperCase());
-    m = m != null ? +m : (parseInt(v, 10) || 0) - 1;
+    m = m != null ? +m : measureIndex(this.score, parseInt(v, 10));
     if (!(m >= 0 && m < this.score.measures.length)) return this.toast('その小節はありません');
     this.state.mode = 'select';
     this.state.sel = { kind: 'range', m1: m, m2: m, r1: 0, r2: 0, a: m, ra: 0 };
     this.refreshOverlays(); this.updateUI();
     const g = this.L.measures[m], sy = this.L.systems[g.sys];
     this.view.ensureVisible(sy.page, g.x0, sy.staffYs[0], 160);
-    this.toast(`第${m + 1}小節`);
+    this.toast(`${this.mname(m)}`);
   }
   // ループ再生（選んだ小節の範囲をくり返し再生）
   toggleLoop() {
@@ -2571,7 +2573,7 @@ export class App {
     else {
       const m1 = s?.kind === 'range' ? s.m1 : this.focusMeasure(), m2 = s?.kind === 'range' ? s.m2 : m1;
       this.loop = { m1, m2 };
-      this.toast(`ループ再生：第${m1 + 1}〜${m2 + 1}小節`);
+      this.toast(`ループ再生：${this.mname(m1, m2)}`);
     }
     if (this.player.playing) { this.player.stop(true); this.togglePlay(); }
     this.updateUI();

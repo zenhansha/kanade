@@ -1,5 +1,5 @@
 // 楽譜エンジンのテスト（node tests/run.js）。ブラウザなしで「中身の計算」が正しいかを確かめる
-import { createScore, measureAttrs, evTicks, clefAtTick } from '../js/core/score.js';
+import { createScore, measureAttrs, evTicks, clefAtTick, measureNo, measureIndex, measureName } from '../js/core/score.js';
 import * as E from '../js/core/edit.js';
 import { TPQ, spellMidi, splitSpan, pitchName, midiOf } from '../js/core/music.js';
 import { exportMusicXML, importMusicXML } from '../js/io/musicxml.js';
@@ -231,6 +231,19 @@ test('MusicXML 書き出し → 読み込みで同じ内容', () => {
   eq(allDesc(back), allDesc(s));
 });
 
+test('小節番号：弱起は数えない（画面・呼び方・書き出しが同じ番号）', () => {
+  const nums = (s) => [...JSON.stringify(layoutScore(s)).matchAll(/class=\\"t mnum\\"[^>]*>(\d+)</g)].map(x => +x[1]);
+  const a = createScore({ measures: 6 }), b = createScore({ measures: 6, pickup: TPQ });
+  a.settings.measureNumbers = b.settings.measureNumbers = 'every';
+  eq([...new Set(nums(a))], [2, 3, 4, 5, 6]);
+  eq([...new Set(nums(b))], [2, 3, 4, 5]);
+  eq([measureNo(a, 0), measureNo(b, 0), measureNo(b, 1)], [1, 0, 1]);
+  eq([measureIndex(a, 3), measureIndex(b, 3), measureIndex(b, 0)], [2, 3, 0]);
+  eq([measureName(a, 2), measureName(a, 1, 3)], ['第3小節', '第2〜4小節']);
+  eq([measureName(b, 0), measureName(b, 0, 2), measureName(b, 1, 2), measureName(b, 1)], ['弱起の小節', '弱起〜第2小節', '第1〜2小節', '第1小節']);
+  const xml = [...exportMusicXML(b).matchAll(/<measure number="(\d+)"/g)].map(x => +x[1]);
+  eq(xml, b.measures.map((_, m) => measureNo(b, m)));
+});
 test('弱起つきの MusicXML 往復', () => {
   const s = createScore({ measures: 3, pickup: TPQ });
   E.enterNote(s, { p: 0, s: 0, m: 0, v: 0, t: 0 }, { type: 'quarter', pitches: [C4] });

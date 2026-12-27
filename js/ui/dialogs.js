@@ -195,7 +195,7 @@ export class Dialogs {
     const a = this.app;
     const m = a.targetMeasure();
     this.menu(anchor, [
-      { head: `第${m + 1}小節から` },
+      { head: `${this.app.mname(m)}から` },
       { label: '拍子を変更…', run: () => this.timeSig() },
       { label: '調号を変更…', run: () => this.keySig() },
       { label: '音部記号を変更…', run: () => this.clef() },
@@ -211,7 +211,7 @@ export class Dialogs {
       { label: (a.score.measures[m].pageBreak ? '✓ ' : '') + 'この小節の後で改ページ', run: () => a.edit('改ページ', () => { const x = a.score.measures[m]; x.pageBreak = !x.pageBreak; if (x.pageBreak) { x.sysBreak = true; delete x.keep; } else delete x.pageBreak; }) },
       { label: 'この段の最初の小節を前の段へ', run: () => a.tools.moveSystem(m, -1) },
       { label: 'この段の最後の小節を次の段へ', run: () => a.tools.moveSystem(m, 1) },
-      ...(a.state.sel?.kind === 'range' && a.state.sel.m2 > a.state.sel.m1 ? [{ label: `第${a.state.sel.m1 + 1}〜${a.state.sel.m2 + 1}小節を1段にまとめる`, run: () => a.tools.lockSystem(a.state.sel.m1, a.state.sel.m2) }] : []),
+      ...(a.state.sel?.kind === 'range' && a.state.sel.m2 > a.state.sel.m1 ? [{ label: `${this.app.mname(a.state.sel.m1, a.state.sel.m2)}を1段にまとめる`, run: () => a.tools.lockSystem(a.state.sel.m1, a.state.sel.m2) }] : []),
       { label: 'この段の上を広げる / 狭める…', run: () => { const x = a.score.measures[a.L.systems[a.L.measures[m].sys].ms[0]]; const v = prompt('この段の上に足す間隔（譜線間隔。0 で元に戻す。マイナスで狭める）', x.sysSpace || 0); if (v != null && Number.isFinite(+v)) a.edit('段の間隔', () => { if (+v) x.sysSpace = +v; else delete x.sysSpace; }); } },
       { label: '小節線：' + ({ final: '終止線', double: '複縦線' }[a.score.measures[m].barline] || '通常') + ' → 切り替え', run: () => a.edit('小節線', () => { const ms = a.score.measures[m]; ms.barline = !ms.barline ? 'double' : ms.barline === 'double' ? 'final' : undefined; if (!ms.barline) delete ms.barline; }) },
     ]);
@@ -222,7 +222,7 @@ export class Dialogs {
     const m = a.targetMeasure();
     const cur = a.L.attrs[m].time;
     this.open({
-      title: `拍子の変更（第${m + 1}小節から）`, narrow: true,
+      title: `拍子の変更（${this.app.mname(m)}から）`, narrow: true,
       body: `<div class="chips" id="tsCh">${TIMES.map(([b, t]) => `<button class="chip${b === cur.beats && t === cur.beatType ? ' on' : ''}" data-b="${b}" data-tt="${t}">${b}/${t}</button>`).join('')}<button class="chip" data-sym="common">C（4/4）</button><button class="chip" data-sym="cut">¢（2/2）</button></div>
         <div class="row" style="margin-top:12px"><label class="field"><span>拍の数</span><input id="tsB" type="number" inputmode="numeric" value="${cur.beats}" min="1" max="32"></label>
         <label class="field"><span>拍の単位</span><select id="tsT">${[1, 2, 4, 8, 16, 32].map(x => `<option${x === cur.beatType ? ' selected' : ''}>${x}</option>`).join('')}</select></label></div>
@@ -248,7 +248,7 @@ export class Dialogs {
     const m = a.targetMeasure();
     const cur = a.L.attrs[m].fifths;
     this.open({
-      title: `調号の変更（第${m + 1}小節から）`, narrow: true,
+      title: `調号の変更（${this.app.mname(m)}から）`, narrow: true,
       body: `<div class="chips" id="ksCh">${Array.from({ length: 15 }, (_, i) => i - 7).map(f => `<button class="chip${f === cur ? ' on' : ''}" data-f="${f}" style="min-width:100%;text-align:left">${f > 0 ? '♯' + f : f < 0 ? '♭' + -f : '±0'}　${keyNameJa(f)}</button>`).join('')}</div>
         <label class="field" style="margin-top:12px;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ksTr" style="width:22px;height:22px"><span style="font-size:14px;color:var(--text)">音符も一緒に移調する（Finale の「音符を移調」）</span></label>`,
       onOpen: (bd) => { bd.querySelector('#ksCh').onclick = (e) => { const c = e.target.closest('.chip'); if (!c) return; bd.querySelectorAll('#ksCh .chip').forEach(x => x.classList.toggle('on', x === c)); }; },
@@ -285,7 +285,7 @@ export class Dialogs {
     if (!staff || staff.tabOf != null) return a.toast('TAB 譜には音部記号を置けません');
     const m = loc.m;
     const t = loc.t || 0;
-    const where = (tt) => tt ? `第${m + 1}小節の${this.beatName(m, tt)}` : `第${m + 1}小節の頭`;
+    const where = (tt) => tt ? `${this.app.mname(m)}の${this.beatName(m, tt)}` : `${this.app.mname(m)}の頭`;
     const cur = clefAtTick(staff, m, t);
     this.open({
       title: `音部記号（${a.score.parts[loc.p].name}）`, narrow: true,
@@ -319,7 +319,7 @@ export class Dialogs {
     const cur = a.L.attrs[m].bpm;
     const ms = a.score.measures[m];
     this.open({
-      title: `テンポ（第${m + 1}小節から）`, narrow: true,
+      title: `テンポ（${this.app.mname(m)}から）`, narrow: true,
       body: `<div class="row"><label class="field"><span>拍の単位</span><select id="tpU">${[['quarter', '♩ 4分音符'], ['half', '𝅗𝅥 2分音符'], ['eighth', '♪ 8分音符'], ['quarterDot', '♩. 付点4分（6/8 など）'], ['halfDot', '𝅗𝅥. 付点2分'], ['eighthDot', '♪. 付点8分']].map(([v, l]) => `<option value="${v}"${(ms.tempo?.unit || 'quarter') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="field"><span>＝（1分間にいくつ）</span><input id="tpB" type="number" inputmode="numeric" value="${ms.tempo?.bpm ?? cur}" min="20" max="400"></label></div>
         <div class="row">
@@ -382,7 +382,7 @@ export class Dialogs {
     const sel = a.state.sel;
     const m1 = sel?.kind === 'range' ? sel.m1 : a.targetMeasure();
     const m2 = sel?.kind === 'range' ? sel.m2 : m1;
-    if (a.prefs.get('confirmDelete') && !confirm(`第${m1 + 1}〜${m2 + 1}小節を、全パートから削除しますか？`)) return;
+    if (a.prefs.get('confirmDelete') && !confirm(`${this.app.mname(m1, m2)}を、全パートから削除しますか？`)) return;
     const ok = a.edit('小節の削除', () => { if (!E.deleteMeasures(a.score, m1, m2)) return false; });
     if (ok === false) return a.toast('全部の小節は削除できません');
     a.state.sel = null;
@@ -452,8 +452,8 @@ export class Dialogs {
     const e = ms.ending || null;
     const chk = (id, on, label) => `<label class="ck"><input type="checkbox" id="${id}"${on ? ' checked' : ''}><span>${label}</span></label>`;
     this.open({
-      title: `反復記号（第${m + 1}小節）`, narrow: true,
-      body: `${range ? `<button class="btn primary" id="rpRange" style="width:100%;margin-bottom:12px">第${range.m1 + 1}〜${range.m2 + 1}小節をくり返す（|: 〜 :|）</button>` : ''}
+      title: `反復記号（${this.app.mname(m)}）`, narrow: true,
+      body: `${range ? `<button class="btn primary" id="rpRange" style="width:100%;margin-bottom:12px">${this.app.mname(range.m1, range.m2)}をくり返す（|: 〜 :|）</button>` : ''}
         <div class="rp">
           ${chk('rpS', ms.repeatStart, '反復の始まり <b>|:</b>（この小節の頭）')}
           <div class="rp-row">${chk('rpE', ms.repeatEnd, '反復の終わり <b>:|</b>（この小節の終わり）')}
@@ -473,7 +473,7 @@ export class Dialogs {
         if (rb) rb.onclick = () => {
           a.edit('反復', () => { a.score.measures[range.m1].repeatStart = true; a.score.measures[range.m2].repeatEnd = { times: 2 }; });
           this.close();
-          a.toast(`第${range.m1 + 1}〜${range.m2 + 1}小節に反復記号を付けました`);
+          a.toast(`${this.app.mname(range.m1, range.m2)}に反復記号を付けました`);
         };
       },
       buttons: [{ label: 'キャンセル' }, { label: 'OK', cls: 'primary', onClick: (bd) => {
@@ -492,7 +492,7 @@ export class Dialogs {
           set('toCoda', q('#rpTo').checked); set('fine', q('#rpFine').checked);
           set('jump', q('#rpJ').value || null);
         });
-        if (added != null) a.toast(`第${added + 1}小節の終わりに :| も付けました（1番カッコの終わりで、くり返しの始まりへ戻ります）`, 3200);
+        if (added != null) a.toast(`${this.app.mname(added)}の終わりに :| も付けました（1番カッコの終わりで、くり返しの始まりへ戻ります）`, 3200);
       } }],
     });
   }

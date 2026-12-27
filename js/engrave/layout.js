@@ -20,7 +20,7 @@
 //          ページレイアウト（段の間隔・パートの間隔・1段の小節数・改ページ・前の段へ/次の段へ）
 import { SMUFL } from '../smufl.js';
 import { TPQ, TYPE_FLAGS, CLEFS, keyAlter, diatonic, isCompound, beatTicks } from '../core/music.js';
-import { measureAttrs, staffList, clefAt, clefAtTick, evTicks, INST, RANGES } from '../core/score.js';
+import { measureAttrs, staffList, clefAt, clefAtTick, evTicks, INST, RANGES, measureNo } from '../core/score.js';
 import { midiOf } from '../core/music.js';
 import { DRUM, drumOf, tabFrets } from '../core/perc.js';
 import { positions } from '../core/edit.js';
@@ -1626,8 +1626,8 @@ export function layoutScore(score0, opts = {}) {
     // 1段スクロールでは段の頭が1つしかないので、毎小節に番号を出す
     const MN = cont && !score.settings.measureNumbers ? 'every' : score.settings.measureNumbers || 'system';
     sy.ms.forEach((m, idx) => {
-      if (MN === 'none' || m === 0 || (MS[m].geo.grp && m !== MS[m].geo.grp.first)) return;
-      const n = m + 1;
+      const n = measureNo(score, m); // 弱起は数えない
+      if (MN === 'none' || n <= 1 || (MS[m].geo.grp && m !== MS[m].geo.grp.first)) return;
       const show = MN === 'every' || (MN === 'system' && idx === 0) || (MN === 'n5' && n % 5 === 0) || (MN === 'n10' && n % 10 === 0);
       if (!show) return;
       const x = idx === 0 ? sy.x0 + 0.2 : MS[m].geo.x0 + 0.15;

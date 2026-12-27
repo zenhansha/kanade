@@ -38,7 +38,7 @@ export class Tools {
   }
   rangeLabel(rg) {
     const n = rg.staves.length;
-    return `第${rg.m1 + 1}〜${rg.m2 + 1}小節・${n}段`;
+    return `${a.mname(rg.m1, rg.m2)}・${n}段`;
   }
   mass(label, fn, needSel = false) {
     const rg = this.range(needSel);
@@ -127,7 +127,7 @@ export class Tools {
     const midiOk = a.midiInfo?.ok && a.midiInfo.devices?.length;
     this.dlg.open({
       title: '● リアルタイム入力（HyperScribe）', narrow: true,
-      body: `<p style="margin:0 0 10px">${esc(part.name)}・第${loc.m + 1}小節から。メトロノームに合わせて弾き、<b>■（スペース / Esc）</b>で止めると楽譜になります。</p>
+      body: `<p style="margin:0 0 10px">${esc(part.name)}・${a.mname(loc.m)}から。メトロノームに合わせて弾き、<b>■（スペース / Esc）</b>で止めると楽譜になります。</p>
         ${midiOk ? '' : `<p style="margin:0 0 10px;color:var(--muted);font-size:13px">MIDI キーボードがつながっていません。画面鍵盤（パレットの「鍵盤」）でも録音できます。</p>`}
         <div class="row"><label class="field"><span>細かさ（クオンタイズ）</span><select id="hsG"><option value="2"${o.grid === 2 ? ' selected' : ''}>8分音符</option><option value="4"${o.grid === 4 ? ' selected' : ''}>16分音符</option><option value="8"${o.grid === 8 ? ' selected' : ''}>32分音符</option></select></label>
         <label class="field"><span>カウントイン</span><select id="hsC">${[0, 1, 2].map(n => `<option value="${n}"${o.countIn === n ? ' selected' : ''}>${n ? n + '小節' : 'なし'}</option>`).join('')}</select></label></div>
@@ -176,7 +176,7 @@ export class Tools {
     const sel = (id, list, v) => `<select id="${id}">${list.map(([x, l]) => `<option value="${x}"${String(v) === String(x) ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
     this.dlg.open({
       title: '🎤 鼻歌入力', narrow: true,
-      body: `<p style="margin:0 0 10px">${esc(part?.name || '')}・第${loc.m + 1}小節から。マイクに向かって「ふーん」「らー」と歌うと、楽譜になります。</p>
+      body: `<p style="margin:0 0 10px">${esc(part?.name || '')}・${a.mname(loc.m)}から。マイクに向かって「ふーん」「らー」と歌うと、楽譜になります。</p>
         <div class="chips" id="huM" style="margin-bottom:6px"><button class="chip${o.mode === 'pitch' ? ' on' : ''}" data-m="pitch">高さだけ（1音ずつ）</button><button class="chip${o.mode === 'rhythm' ? ' on' : ''}" data-m="rhythm">リズムも（メトロノームに合わせて）</button></div>
         <p id="huD" style="color:var(--muted);font-size:13px;margin:0 0 10px"></p>
         <div class="row"><label class="field"><span>オクターブ</span>${sel('huO', [['auto', '自動（譜表に合わせる）'], [0, 'そのまま'], [12, '1オクターブ上'], [-12, '1オクターブ下']], o.octave)}</label></div>
@@ -230,7 +230,7 @@ export class Tools {
         : '弾いている場所を追いかけて、次に弾く音を青くし、ページの終わりで<b>自動でページをめくります</b>。弾きまちがえても、とばしても、ついてきます。'}</p>
         <div class="row"><label class="field"><span>聞き取り</span><select id="foS"><option value="midi"${o.source === 'midi' ? ' selected' : ''}>MIDI キーボード・画面鍵盤${midiOk ? '（つながっています）' : ''}</option>${strict ? '' : `<option value="mic"${o.source === 'mic' ? ' selected' : ''}>マイク（ピアノ・歌・楽器の音）</option>`}</select></label>
         <label class="field"><span>パート</span><select id="foP"><option value="all"${o.p == null ? ' selected' : ''}>全部のパート</option>${parts.map(([i, n]) => `<option value="${i}"${o.p === i ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
-        <div class="row"><label class="field"><span>はじめる場所</span><select id="foF"><option value="here">第${focus + 1}小節から（選んでいる場所）</option><option value="top"${o.from === 'top' ? ' selected' : ''}>曲の頭から</option></select></label></div>
+        <div class="row"><label class="field"><span>はじめる場所</span><select id="foF"><option value="here">${a.mname(focus)}から（選んでいる場所）</option><option value="top"${o.from === 'top' ? ' selected' : ''}>曲の頭から</option></select></label></div>
         <p style="color:var(--muted);font-size:13px;margin:8px 0 0">${strict ? '' : 'マイクは音の成分で照らし合わせるので、MIDI より大まかです（静かな部屋がおすすめ）。音は端末の中で処理するだけで、どこにも送りません。'}テンポは自由です（止まっても待ちます）。■ か Esc で終わります。</p>`,
       buttons: [{ label: 'キャンセル' }, { label: strict ? '🎯 はじめる' : '📖 はじめる', cls: 'primary', onClick: (bd) => {
         const q = (s) => bd.querySelector(s);
@@ -261,7 +261,7 @@ export class Tools {
     const opts = (bd) => ({ m1, m2, style: bd.querySelector('#acS .on').dataset.s, estimate: bd.querySelector('#acE').checked });
     this.dlg.open({
       title: '🎹 伴奏をつける', narrow: true,
-      body: `<p style="margin:0 0 10px">第${m1 + 1}〜${m2 + 1}小節のコードネームから、伴奏の音符を書きます。<br>書く場所：<b>${where}</b>（今ある音符は置き換わります。元に戻すで戻せます）</p>
+      body: `<p style="margin:0 0 10px">${a.mname(m1, m2)}のコードネームから、伴奏の音符を書きます。<br>書く場所：<b>${where}</b>（今ある音符は置き換わります。元に戻すで戻せます）</p>
         <div class="chips" id="acS">${STYLES.map(s => `<button class="chip${s.id === style ? ' on' : ''}" data-s="${s.id}" title="${esc(s.desc)}">${esc(s.ja)}</button>`).join('')}</div>
         <p id="acD" style="color:var(--muted);font-size:13px;margin:6px 0 10px"></p>
         <label class="ck"><input type="checkbox" id="acE"${nChords ? '' : ' checked'}><span>コードネームがない小節は、メロディー（${esc(a.score.parts[roles.melody.p]?.name || '')}）から推定して書き込む</span></label>

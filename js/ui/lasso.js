@@ -538,7 +538,7 @@ export class Lasso {
     const evs = B.blockIds(a.score, nb).map(id => a.E.findEvent(a.score, id)).filter(f => f && !f.ev.rest);
     if (evs[0]) a.audition(evs[0].ev.notes, 0.3);
     const time = d.clip.marks.some(c => c.kind === 'time') ? '（拍子記号はそのまま）' : '';
-    a.toast(`${kind === 'move' ? '移動' : '複製'}しました（第${tg.m + 1}小節の${a.dialogs.beatName(tg.m, tg.t)}から）${time}· 元に戻すは Ctrl+Z`, 2400);
+    a.toast(`${kind === 'move' ? '移動' : '複製'}しました（${a.mname(tg.m)}の${a.dialogs.beatName(tg.m, tg.t)}から）${time}· 元に戻すは Ctrl+Z`, 2400);
   }
 
   // ボタンをタップしただけ：次にタップした所へ
@@ -645,7 +645,7 @@ export class Lasso {
       }
     }
     const word = d.kind === 'move' ? '移動' : '複製';
-    const tip = tg ? `ここに${word}：第${tg.m + 1}小節の${a.dialogs.beatName(tg.m, tg.t)}${tg.delta ? `（${Math.abs(tg.delta)}段${tg.delta > 0 ? '下' : '上'}）` : ''}` : 'ここには置けません';
+    const tip = tg ? `ここに${word}：${a.mname(tg.m)}の${a.dialogs.beatName(tg.m, tg.t)}${tg.delta ? `（${Math.abs(tg.delta)}段${tg.delta > 0 ? '下' : '上'}）` : ''}` : 'ここには置けません';
     html += `<div class="lp-tip${tg ? '' : ' no'}" style="left:${px + 14}px;top:${py - 44}px">${tip}</div>`;
     el.innerHTML = html;
     // 吹き出しは画面の中に（指の右上。はみ出すなら左・下へ）

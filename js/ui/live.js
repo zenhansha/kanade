@@ -126,7 +126,7 @@ export class Live {
     const mode = h.o.mode === 'rhythm' ? 'リズムも' : '高さだけ';
     const cur = now != null ? `<b>${esc(jaName(now + (h.shift || 0), fifths))}</b>` : '<span class="muted">歌ってください</span>';
     const last = h.o.mode === 'pitch' && h.last != null ? ` <span class="muted">入れた：${esc(jaName(h.last, fifths))}</span>` : '';
-    const rec = h.o.mode === 'rhythm' && this.app.tools.rec.active ? ` <span class="muted">第${this.app.tools.rec.where() + 1}小節</span>` : '';
+    const rec = h.o.mode === 'rhythm' && this.app.tools.rec.active ? ` <span class="muted">${this.app.mname(this.app.tools.rec.where())}</span>` : '';
     this.showPill('🎤', `鼻歌（${mode}）　${cur}${last}${rec}`, 'hum' + (now != null ? ' voiced' : ''));
   }
   humStop() {
@@ -204,7 +204,7 @@ export class Live {
       if (nx) { a.view.showFollowLine(nx.m, nx.t); a.view.followTo(nx.m, nx.t); }
     }
     const rep = f.fo.report();
-    const where = nx ? `第${nx.m + 1}小節` : '終わり';
+    const where = nx ? `${this.app.mname(nx.m)}` : '終わり';
     const src = f.o.source === 'mic' ? '🎙' : '🎹';
     if (f.o.strict) {
       const msg = f.lastWrong ? `<span class="ng">${esc(f.lastWrong)}</span>` : `<span class="muted">青い音を弾いてください</span>`;
@@ -236,11 +236,11 @@ export class Live {
     const a = this.app, r = f.fo.report();
     const pct = Math.round(r.rate * 100);
     const lastM = f.groups[Math.max(0, r.reached)]?.m ?? f.o.from ?? 0;
-    const worst = r.worst.length ? r.worst.map(w => `<div class="pr-row"><span>第${w.m + 1}小節（${w.n}回）</span><button class="btn" data-listen="${w.m}">ゆっくり聞く</button><button class="btn" data-again="${w.m}">もう一度弾く</button></div>`).join('') : '<p>間違えた小節はありません 🎉</p>';
+    const worst = r.worst.length ? r.worst.map(w => `<div class="pr-row"><span>${this.app.mname(w.m)}（${w.n}回）</span><button class="btn" data-listen="${w.m}">ゆっくり聞く</button><button class="btn" data-again="${w.m}">もう一度弾く</button></div>`).join('') : '<p>間違えた小節はありません 🎉</p>';
     const bd = a.dialogs.open({
       title: finished ? '練習の結果：最後まで弾けました' : '練習の結果', narrow: true,
       body: `<div class="pr-big">${r.ok + r.wrong ? `${pct}<small>%</small>` : '—'}</div>
-        <p style="text-align:center;margin:0 0 12px">正しく弾けた音 ${r.ok} ／ 間違えた音 ${r.wrong}${finished ? '' : `　（第${lastM + 1}小節まで）`}</p>
+        <p style="text-align:center;margin:0 0 12px">正しく弾けた音 ${r.ok} ／ 間違えた音 ${r.wrong}${finished ? '' : `　（${this.app.mname(lastM)}まで）`}</p>
         <h3 style="margin:8px 0 6px;font-size:14px">間違いの多かった小節</h3>${worst}
         <p style="color:var(--muted);font-size:13px;margin:10px 0 0">「ゆっくり聞く」は 70% の速さから、くり返すたびに少しずつ速くなります。</p>`,
       buttons: [{ label: '閉じる' }, { label: 'はじめからもう一度', cls: 'primary', onClick: () => { setTimeout(() => this.followStart({ ...f.o }), 0); } }],

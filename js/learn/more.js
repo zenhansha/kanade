@@ -131,7 +131,7 @@ export const MORE_LESSONS = [
     steps: [S.cmd('pickup', '「弱起」を{tap}します', '', D.dlg('弱起')), S.btn('4分音符1つ', '最初の小節の長さを選びます', '「4分音符1つ」なら、1拍だけの小節から始まります。', D.changed),
       S.cmd('mode:input', '「入力」にして、入れてみます', '', D.mode('input')),
       { t: '最初の小節に、ソを1つ', m: '1拍で小節がいっぱいになって、カーソルは次の小節へ進みます。', at: P(0, 0, 'G4'), done: (a) => count(a, 0) > 0 },
-      { t: '次の小節の頭が、メロディーの1拍目です', m: '上のドを入れてみましょう。', at: P(1, 0, 'C5'), done: (a) => count(a, 1) > 0 }] },
+      { t: '次の小節の頭が、メロディーの1拍目です', m: '上のドを入れてみましょう。小節番号も、ここを1として数えます。', at: P(1, 0, 'C5'), done: (a) => count(a, 1) > 0 }] },
   { id: 'tempo', ch: 'measure', title: 'テンポを決める', desc: '数字で決めるほか、拍に合わせてたたいて決めることもできます。', kw: 'テンポ 速さ BPM タップテンポ Allegro 速度', score: 'melody', done: '途中の小節を選んでから変えると、そこからテンポが変わります。',
     steps: [{ t: '上のバーの、テンポの数字を{tap}します', m: '', at: ['#btnTempo', 'cmd:tempoD'], done: D.dlg('テンポ') }, { t: 'ここを、拍に合わせて何回かたたきます', m: 'たたいた速さが、そのままテンポになります。', at: '#tpTap', act: [{ tap: '#tpTap' }, beat, { tap: '#tpTap' }, beat, { tap: '#tpTap' }], done: () => /回の平均/.test(document.querySelector('#tpTapV')?.textContent || '') }, { t: '言葉から選ぶこともできます', m: '', at: '.dialog [data-n="Allegro"]', done: D.val('#tpT', 'Allegro') }, ok('楽譜の上に、テンポが書かれます。')] },
   { id: 'barline', ch: 'measure', title: '小節線の種類を変える', desc: '複縦線・終止線・点線などにします。', kw: '小節線 複縦線 終止線 点線 二重線', score: 'melody', tab: 'measure', done: '',
