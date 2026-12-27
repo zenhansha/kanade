@@ -1052,7 +1052,7 @@ export class App {
     if (st.mode === 'input') { st.mode = 'select'; this.closeOpenSpan(); st.grace = false; }
     this.textEd = { kind: 'lyr', id: target };
     this.openEditor();
-    this.toast('スペースか Enter（または「次」）で次の音符、「完了」か Esc で終わり。「2番」で2番の歌詞へ', 3200);
+    this.toast(matchMedia('(pointer: coarse)').matches ? '「次」で次の音符へ。終わったら「完了」' : 'スペースか Enter で次の音符へ。終わりは Esc', 2600);
   }
   startChords(id = null) {
     const st = this.state;
@@ -1061,7 +1061,7 @@ export class App {
     if (st.mode === 'input') { st.mode = 'select'; this.closeOpenSpan(); st.grace = false; }
     this.textEd = { kind: 'chord', id: target };
     this.openEditor();
-    this.toast('例：C  Am7  F#m7b5  Bbmaj7/D · スペース（または「次」）で次の音符、Enter（または「完了」）で終わり', 3200);
+    this.toast(matchMedia('(pointer: coarse)').matches ? '例：C  Am7  F#m7b5 ·「次」で次の音符へ' : '例：C  Am7  F#m7b5 · スペースで次の音符へ、Enter で終わり', 2600);
   }
   firstSelectedNote(allowRest = false) {
     const st = this.state;
@@ -1078,7 +1078,6 @@ export class App {
     const st = this.state;
     st.sel = { kind: 'event', id: te.id, noteIndex: null };
     this.refreshOverlays(); this.updateUI();
-    this.view.ensureVisible(g.page, g.x, g.oy + 4);
     let value, label, y, x, align, chips = null, actions;
     if (te.kind === 'lyr') {
       const ly = f.ev.lyr?.[st.verse];
@@ -1112,7 +1111,7 @@ export class App {
         { label: '完了', title: '終わる（Enter）', run: () => this.editorAct('done') },
       ];
     }
-    const inp = this.view.showEditor({ page: g.page, x, y, value, label, align, chips, actions, onKey: (e, el) => this.editorKey(e, el), onInput: (e, el) => this.editorInput(e, el) });
+    const inp = this.view.showEditor({ page: g.page, x, y, id: te.id, side: te.kind === 'lyr' ? 'below' : 'above', value, label, align, chips, actions, onKey: (e, el) => this.editorKey(e, el), onInput: (e, el) => this.editorInput(e, el) });
     this.view.editorBlur = (el) => { if (this.textEd) { this.commitEditor(el.value, false); this.closeEditor(); } };
     return inp;
   }

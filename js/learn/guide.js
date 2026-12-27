@@ -338,7 +338,10 @@ export class Guide {
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     const room = { below: H - (r.y + r.h) - gap - m - h, above: r.y - gap - m - h, right: W - (r.x + r.w) - gap - m - w, left: r.x - gap - m - w };
     // 開いているメニューや操作の帯を、なるべく隠さない
-    const avoid = [...document.querySelectorAll('.menu, .pk-ops:not([hidden]), .lbar:not([hidden]), .dialog, .inl')].filter(shown).map(x => x.getBoundingClientRect());
+    const avoid = [...document.querySelectorAll('.menu, .pk-ops:not([hidden]), .lbar:not([hidden]), .dialog, .inl, .inl-bar')].filter(shown).map(x => x.getBoundingClientRect());
+    // 歌詞やコードネームを入れている音符も隠さない（歌詞は欄の上、コードネームは欄の下に音符がある）
+    const ie = this.app.view.editorEl, up = this.app.view.editorAt?.side === 'below';
+    if (ie) { const q = ie.getBoundingClientRect(); avoid.push({ left: q.left - 40, right: q.right + 40, top: q.top - (up ? 90 : 0), bottom: q.bottom + (up ? 0 : 90), width: 0 }); }
     const lo = Math.max(r.y + r.h + gap, r.clear?.[1] || 0), hi = Math.min(r.y - gap, r.clear?.[0] ?? 1e9);
     room.below = H - lo - m - h; room.above = hi - m - h;
     // 一覧やメニューの中のものを指すときは、その外側の左か右に置けるなら置く
@@ -381,10 +384,10 @@ export class Guide {
       if (k === 'sym') return this.symTarget(v, box);
       if (k === 'key') { const el = document.querySelector(`#piano [data-midi="${v}"]`); if (!shown(el)) return this.cmdTarget('piano', box, 'まず「鍵盤」を押して、画面鍵盤を出します'); const r = box(el, { onUp: true }), wh = el.classList.contains('pk-w'); return { ...r, y: r.y + r.h * (wh ? 0.62 : 0.3), h: r.h * (wh ? 0.34 : 0.6), pad: 2 }; }
       if (k === 'menu' || k === 'txt') {
-        const root = k === 'menu' ? '.menu' : '.dialog, #home, .menu, .lbar, .inl, #sidePanel, .lv';
+        const root = k === 'menu' ? '.menu' : '.dialog, #home, .menu, .lbar, .inl-bar, #sidePanel, .lv';
         const els = [...document.querySelectorAll(root)].filter(shown).flatMap(x => [...x.querySelectorAll('button, label, .chip, summary, select, .it, a')]).filter(shown);
         const el = els.find(x => x.textContent.trim() === v) || els.find(x => x.textContent.trim().startsWith(v)) || els.find(x => x.textContent.includes(v));
-        return el ? box(el, { onUp: !!el.closest('.inl') }) : null;
+        return el ? box(el, { onUp: !!el.closest('.inl-bar') }) : null;
       }
       if (k === 'nav') { const el = document.querySelector(`#home [data-nav="${v}"]`); if (shown(el)) return box(el); const h = document.getElementById('btnHome'); return shown(h) ? box(h, { sub: 'まず、左上の家のボタンを{tap}します' }) : null; }
       const el = [...document.querySelectorAll(at)].find(shown);

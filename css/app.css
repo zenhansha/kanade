@@ -298,19 +298,18 @@ svg.page .next text { stroke: none !important; }
 .menu small { color: var(--muted); font-size: 11px; }
 .menu.marks-menu > button { justify-content: flex-start; gap: 10px; }
 .menu.marks-menu > button kbd { margin-left: auto; }
-.inl { position: absolute; z-index: 5; display: flex; align-items: center; gap: 6px; transform: translate(-50%, -78%); background: var(--chrome); border: 2px solid var(--input); border-radius: 9px; padding: 3px 4px 3px 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
-.inl[data-align="left"] { transform: translate(-10px, -78%); }
-.inl .inl-l { font-size: 11px; font-weight: 700; color: var(--input); white-space: nowrap; }
-.inl .inl-c { display: flex; gap: 3px; }
-.inl .inl-a { position: absolute; left: 50%; top: calc(100% + 5px); transform: translateX(-50%); display: flex; gap: 4px; padding: 3px; background: var(--chrome); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 6px 16px rgba(0,0,0,.15); white-space: nowrap; }
-.inl[data-align="left"] .inl-a { left: 0; transform: none; }
-.inl .inl-c[hidden], .inl .inl-a[hidden] { display: none; }
-.inl .inl-c button, .inl .inl-a button { min-width: 36px; height: 32px; padding: 0 6px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--text); font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; touch-action: manipulation; }
-.inl .inl-c button.on { background: var(--input); border-color: var(--input); color: #fff; }
-.inl .inl-a button:last-child { background: var(--input); border-color: var(--input); color: #fff; }
-@media (hover: hover) { .inl .inl-c button:not(.on):hover, .inl .inl-a button:not(:last-child):hover { background: var(--accent-soft); } }
-@media (pointer: coarse) { .inl .inl-c button, .inl .inl-a button { min-width: 44px; height: 40px; font-size: 14px; } }
-.inl input { border: 0; outline: none; background: transparent; min-width: 90px; width: 9em; font-family: "Times New Roman", "Hiragino Mincho ProN", "Yu Mincho", serif; padding: 2px 4px; }
+.inl { position: absolute; z-index: 5; background: var(--chrome); border: 2px solid var(--input); border-radius: 7px; box-shadow: 0 3px 10px rgba(0,0,0,.16); font-family: "Times New Roman", "Hiragino Mincho ProN", "Yu Mincho", serif; line-height: 1.25; }
+.inl input { display: block; box-sizing: border-box; min-width: 2.6em; max-width: 60vw; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; text-align: center; padding: 1px 4px; margin: 0; }
+.inl .inl-w { position: absolute; visibility: hidden; white-space: pre; font-style: normal; pointer-events: none; }
+.inl-bar { position: fixed; z-index: 45; transform: translateX(-50%); width: max-content; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; padding: 5px 7px; background: var(--chrome); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.2); user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+.inl-bar .inl-l { font-size: 12px; font-weight: 700; color: var(--input); white-space: nowrap; padding-left: 4px; }
+.inl-bar .inl-c, .inl-bar .inl-a { display: flex; gap: 4px; white-space: nowrap; }
+.inl-bar .inl-c[hidden], .inl-bar .inl-a[hidden] { display: none; }
+.inl-bar button { min-width: 36px; height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--text); font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; touch-action: manipulation; }
+.inl-bar .inl-c button.on, .inl-bar .inl-a button:last-child { background: var(--input); border-color: var(--input); color: #fff; }
+@media (hover: hover) { .inl-bar .inl-c button:not(.on):hover, .inl-bar .inl-a button:not(:last-child):hover { background: var(--accent-soft); } }
+@media (pointer: coarse) { .inl-bar button { min-width: 44px; height: 40px; font-size: 14px; } }
+body.inl-open #toast { bottom: auto; top: 58px; } /* 入力中は楽譜を隠さないように、リボンの上に出す */
 .rp { display: flex; flex-direction: column; gap: 9px; }
 .rp hr { border: 0; border-top: 1px solid var(--line); margin: 2px 0; width: 100%; }
 .ck { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
@@ -332,7 +331,7 @@ svg.page .next text { stroke: none !important; }
 @media print {
   @page { size: A4; margin: 0; }
   html, body { background: #fff; height: auto; }
-  #topbar, #piano, #statusbar, #toast, #modalRoot, .ov, .inl, #sidePanel, #home { display: none !important; }
+  #topbar, #piano, #statusbar, #toast, #modalRoot, .ov, .inl, .inl-bar, #sidePanel, #home { display: none !important; }
   #work { display: block; }
   #app { position: static; padding: 0; }
   #scroller { overflow: visible; }

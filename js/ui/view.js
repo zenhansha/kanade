@@ -204,67 +204,126 @@ export class ScoreView {
     return best ? best.mk : null;
   }
 
-  // 楽譜の上に重ねる文字入力欄（歌詞・コードネーム）。描き直しても消えないように、ページの外（スクロール領域）に置く
-  // chips = 入力欄の横に並べる小さなボタン [{ label, on, title, run }]（歌詞の 1番・2番 …）
-  // actions = 入力欄の下の帯のボタン（前・次・ハイフン・完了 …）。キーボードがなくても指で全部できるように
-  showEditor({ page, x, y, value = '', label = '', align = 'center', onKey, onInput, chips = null, actions = null }) {
-    const w = this.wraps[page];
-    if (!w) return null;
+  // 楽譜の上に重ねる文字入力欄（歌詞・コードネーム）。描き直しても消えないように、ページの外（スクロール領域）に置く。
+  // 入力している音符を隠さないように、欄は文字の長さの分だけにして、音符の下（コードネームは上）に置く。
+  // ボタン（1番・2番、前・次・完了 …）は別の帯にして、画面のいちばん下（画面キーボードがあれば、そのすぐ上）に出す
+  // side = 'below'（音符の下）| 'above'（音符の上）、id = 入力している音符
+  // chips = 1番・2番 … のボタン [{ label, on, title, run }] / actions = 前・次・ハイフン・完了 … のボタン
+  showEditor({ page, x, y, id, side = 'below', value = '', label = '', align = 'center', onKey, onInput, chips = null, actions = null }) {
+    if (!this.wraps[page]) return null;
     let box = this.editorEl;
     if (!box) {
       box = document.createElement('div');
       box.className = 'inl';
-      box.innerHTML = '<span class="inl-l"></span><span class="inl-c"></span><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next"><span class="inl-a"></span>';
+      box.innerHTML = '<input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next"><i class="inl-w"></i>';
       this.scroller.appendChild(box);
       this.editorEl = box;
+      const bar = this.editorBar = document.createElement('div');
+      bar.className = 'inl-bar';
+      bar.innerHTML = '<span class="inl-l"></span><span class="inl-c"></span><span class="inl-a"></span>';
+      document.body.appendChild(bar);
+      document.body.classList.add('inl-open');
       const inp = box.querySelector('input');
       inp.addEventListener('keydown', (e) => this.editorKey && this.editorKey(e, inp));
-      inp.addEventListener('input', (e) => this.editorInput && this.editorInput(e, inp));
+      inp.addEventListener('input', (e) => { this.placeEditor(); if (this.editorInput) this.editorInput(e, inp); });
       inp.addEventListener('blur', () => setTimeout(() => { if (this.editorEl === box && document.activeElement !== inp && this.editorBlur) this.editorBlur(inp); }, 150));
       // ボタンは押した瞬間に動かし、既定の動き（フォーカス移動）を止める：入力欄が閉じず、iPad の画面キーボードも出たまま
       const press = (e) => {
+        e.preventDefault();
         const b = e.target.closest('button[data-i]');
         if (!b) return;
-        e.preventDefault();
         const list = b.parentNode.classList.contains('inl-a') ? this.editorActions : this.editorChips;
         const c = list?.[+b.dataset.i];
         if (c) c.run();
       };
-      for (const el of box.querySelectorAll('.inl-c, .inl-a')) {
-        el.addEventListener('touchstart', press, { passive: false });
-        el.addEventListener('mousedown', press);
-      }
+      bar.addEventListener('touchstart', press, { passive: false });
+      bar.addEventListener('mousedown', press);
+      // 画面キーボードが出たり消えたりしたら、置き直す
+      this.editorVV = () => { this.placeEditor(); clearTimeout(this.editorVT); this.editorVT = setTimeout(() => this.revealEditor(), 120); };
+      window.visualViewport?.addEventListener('resize', this.editorVV);
+      window.visualViewport?.addEventListener('scroll', this.editorVV);
     }
     this.editorKey = onKey; this.editorInput = onInput;
-    const sp = this.spPx;
-    const sc = this.scroller;
-    const wr = w.getBoundingClientRect(), sr = sc.getBoundingClientRect();
-    const px = wr.left - sr.left + sc.scrollLeft + x * sp, py = wr.top - sr.top + sc.scrollTop + y * sp;
+    this.editorAt = { page, x, y, id, side, align };
     box.hidden = false;
-    box.dataset.align = align;
-    box.style.left = px + 'px';
-    box.style.top = py + 'px';
-    box.querySelector('.inl-l').textContent = label;
+    const bar = this.editorBar;
+    bar.querySelector('.inl-l').textContent = label;
     this.editorChips = chips && chips.length ? chips : null;
     this.editorActions = actions && actions.length ? actions : null;
     const fill = (el, list) => {
       el.hidden = !list;
       el.innerHTML = (list || []).map((c, i) => `<button type="button" tabindex="-1" data-i="${i}"${c.on ? ' class="on"' : ''}${c.title ? ` title="${c.title}"` : ''}>${c.label}</button>`).join('');
     };
-    fill(box.querySelector('.inl-c'), this.editorChips);
-    fill(box.querySelector('.inl-a'), this.editorActions);
+    fill(bar.querySelector('.inl-c'), this.editorChips);
+    fill(bar.querySelector('.inl-a'), this.editorActions);
     const inp = box.querySelector('input');
     inp.value = value;
-    inp.style.fontSize = Math.max(14, Math.min(26, 2.3 * sp)) + 'px';
+    this.placeEditor();
     inp.focus({ preventScroll: true });
     inp.select();
+    this.revealEditor();
     return inp;
+  }
+  // 入力欄と、ボタンの帯の場所を決める
+  placeEditor() {
+    const box = this.editorEl, at = this.editorAt, w = this.wraps[at?.page];
+    if (!box || !w) return;
+    const sp = this.spPx, sc = this.scroller, wr = w.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+    const ox = wr.left - sr.left + sc.scrollLeft, oy = wr.top - sr.top + sc.scrollTop;
+    const inp = box.querySelector('input'), ruler = box.querySelector('.inl-w');
+    // 16px より小さいと、iPad の Safari が勝手に拡大してしまう
+    box.style.fontSize = Math.max(16, Math.min(26, 2.3 * sp)) + 'px';
+    ruler.textContent = inp.value;
+    inp.style.width = `calc(${Math.ceil(ruler.offsetWidth)}px + 1.3em)`;
+    const bw = box.offsetWidth, bh = box.offsetHeight;
+    let left = ox + at.x * sp - (at.align === 'left' ? 6 : bw / 2);
+    left = Math.max(ox + 2, Math.min(ox + wr.width - bw - 2, left));
+    // 文字の行に重ねるのが基本。ただし、同じ段の音符・符尾・譜線とは重ならない所まで下げる（上げる）
+    let top = oy + at.y * sp - bh * 0.72;
+    const g0 = this.L.evGeom[at.id], gap = 4;
+    if (g0) {
+      const x0 = (left - ox) / sp - 0.3, x1 = (left - ox + bw) / sp + 0.3, below = at.side === 'below';
+      let lim = below ? g0.oy + 4 : g0.oy;
+      for (const id in this.L.evGeom) {
+        const g = this.L.evGeom[id];
+        if (g.page !== at.page || g.k !== g0.k || g.r !== g0.r || (id !== at.id && (g.xr < x0 || g.x > x1))) continue;
+        lim = below ? Math.max(lim, g.oy + g.bot) : Math.min(lim, g.oy + g.top);
+      }
+      top = below ? Math.max(top, oy + lim * sp + gap) : Math.min(top, oy + lim * sp - gap - bh);
+    }
+    box.style.left = left + 'px'; box.style.top = top + 'px';
+    const vv = window.visualViewport, H = window.innerHeight, bar = this.editorBar;
+    const under = Math.max(H - sr.bottom, vv ? H - vv.offsetTop - vv.height : 0);
+    bar.style.bottom = Math.max(0, under) + 8 + 'px';
+    bar.style.left = sr.left + sr.width / 2 + 'px';
+    bar.style.maxWidth = sr.width - 12 + 'px';
+  }
+  // 入力している音符と入力欄が、ボタンの帯やキーボードに隠れないようにスクロールする
+  revealEditor() {
+    const box = this.editorEl, at = this.editorAt, g = this.L.evGeom[at?.id], w = this.wraps[at?.page];
+    if (!box || !g || !w) return;
+    const sc = this.scroller, sr = sc.getBoundingClientRect(), wr = w.getBoundingClientRect(), b = box.getBoundingClientRect(), sp = this.spPx, m = 14;
+    const y0 = Math.min(b.top, wr.top + (g.oy + Math.min(0, g.top)) * sp), y1 = Math.max(b.bottom, wr.top + (g.oy + Math.max(4, g.bot)) * sp);
+    const lo = Math.max(sr.top, window.visualViewport?.offsetTop || 0) + m, hi = this.editorBar.getBoundingClientRect().top - m;
+    let dy = 0, dx = 0;
+    if (y0 < lo || y1 > hi) {
+      // 次の段もなるべく見えるように、上から 1/3 くらいの所へ。入りきらないときは、入力欄を優先する
+      const want = Math.max(lo, Math.min(lo + (hi - lo) * 0.33 - (y1 - y0) / 2, hi - (y1 - y0)));
+      dy = y0 - want;
+      if (y1 - dy > hi) dy = y1 - hi;
+    }
+    if (b.left < sr.left + 40 || b.right > sr.right - 60) dx = b.left + b.width / 2 - (sr.left + sr.width * 0.4);
+    if (Math.abs(dy) > 1 || Math.abs(dx) > 1) sc.scrollTo({ left: Math.max(0, sc.scrollLeft + dx), top: Math.max(0, sc.scrollTop + dy), behavior: 'smooth' });
   }
   hideEditor() {
     if (!this.editorEl) return;
-    const el = this.editorEl;
-    this.editorEl = null; this.editorKey = null; this.editorInput = null; this.editorChips = null; this.editorActions = null;
-    el.remove();
+    const el = this.editorEl, bar = this.editorBar;
+    this.editorEl = this.editorBar = this.editorAt = null; this.editorKey = null; this.editorInput = null; this.editorChips = null; this.editorActions = null;
+    clearTimeout(this.editorVT);
+    window.visualViewport?.removeEventListener('resize', this.editorVV);
+    window.visualViewport?.removeEventListener('scroll', this.editorVV);
+    document.body.classList.remove('inl-open');
+    el.remove(); bar.remove();
   }
 
   // 小節内のどのタイミングに入れるか（オンセット・音価の格子から一番近いもの）
@@ -629,5 +688,6 @@ export class ScoreView {
     const k = this.zoom / old;
     sc.scrollLeft = (a.sl + a.cx) * k - a.cx;
     sc.scrollTop = (a.st + a.cy) * k - a.cy;
+    this.placeEditor();
   }
 }
