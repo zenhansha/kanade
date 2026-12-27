@@ -1,8 +1,11 @@
 // はじめてコースのレッスン（順番どおり）。ch は「やりたいことから探す」のほうの分類
+import { SAMPLES } from './samples.js';
 import { S, D, ev, pitchAt, count, isRest, selNote, inputAt, dirs, spans } from './steps.js';
 
 const N = (m, i, k) => ({ note: [m, i, k ?? null] });
 const P = (m, b, p, s) => ({ pos: [m, b, p, s] });
+// クラウドの練習用の一覧（サーバーにはつながない）
+export const cloudDemo = (a) => { const mk = (k) => { const s = SAMPLES[k]({}); s.settings.staffMm = 7; s.settings.page = { ...s.settings.page, w: 210 }; return s; }; a.cloud.demoStart([['きらきら星', mk('song')], ['文化祭の曲', mk('band'), { st: 'wait' }], ['ピアノの練習', mk('piano')]]); };
 
 export const COURSE_LESSONS = [
   // ───────── まず音を入れる ─────────
@@ -194,6 +197,17 @@ export const COURSE_LESSONS = [
       { t: 'テンプレートから「メロディ譜」を選びます', m: '楽器は、下の一覧から1つずつ足すこともできます。', at: '#nsTmpl [data-t="lead"]', done: D.on('#nsTmpl [data-t="lead"]') },
       { t: '拍子を 3/4 にしてみます', m: '調号・テンポ・小節の数も、ここで決められます。全部あとから変えられます。', at: '#nsTime [data-b="3"][data-tt="4"]', done: D.on('#nsTime [data-b="3"][data-tt="4"]') },
       { t: '「作成」を{tap}します', m: '入力モードで始まるので、すぐに音を入れられます。', at: 'txt:作成', done: (a) => D.noDlg() && a.L.attrs[0].time.beats === 3 },
+    ] },
+  { id: 'cloud', course: 'c4', ch: 'file', since: '20.0.0', title: '楽譜をクラウドに保存する', desc: 'ログインしておくと、書いた楽譜が自動でクラウドに保存されて、iPad でも PC でも続きを書けます。', kw: 'クラウド 保存 自動 同期 ログイン 別の端末 iPad PC 続き バックアップ オフライン 雲', score: 'melody', setup: cloudDemo, done: 'ログインは、ホームの「アカウント」から。ログインしなくても、この端末の中には保存されます。',
+    steps: [
+      S.info('ログインしていると、自動でクラウドに保存されます', '保存ボタンを押さなくても大丈夫です。雲の印にチェックが付いていれば、保存済みです。', '#saveState'),
+      { t: '雲の印を{tap}すると、くわしく出ます', m: 'ログインしていないときや、ネットがないときは、印の形が変わります。', at: '#saveState', done: D.menu },
+      S.info('ここに、今のようすが出ます', '自分のクラウドの楽譜なら、「前の版を見る」もここから開けます。', '.menu'),
+      { t: '家のボタンで、ホームを開きます', m: '', at: '#btnHome', done: (a) => a.home.visible },
+      { t: '「開く」を{tap}します', m: '', at: 'nav:open', done: (a) => a.home.page === 'open' },
+      S.info('ほかの端末で書いた楽譜も、ここに並びます', '押すだけで、続きを書けます。2つの端末で同じ楽譜を開くと、直した所がその場で両方に出ます。', '#home #hmDocs'),
+      S.info('ネットがなくても書けます', '「これから送ります」は、まだクラウドに送っていない印です。つながったときに、自動で送られます。', '#home .stb.wait'),
+      S.end('自分の楽譜は、自分だけが開けます', '友だちと一緒に書きたいときだけ、上のバーの「共有」を使います。'),
     ] },
   { id: 'export', course: 'c4', ch: 'file', title: '印刷・ファイルに書き出す', desc: 'PDF や紙に印刷したり、ほかのアプリで使える形で書き出したりします。', kw: '印刷 PDF プリント 書き出し エクスポート 保存 画像 PNG MIDI MusicXML WAV 送る 共有', score: 'melody', done: '印刷も書き出しも、ホームの「書き出し」に集まっています。',
     steps: [

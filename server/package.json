@@ -2,6 +2,11 @@
   "name": "kanade-server",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node server.mjs" },
-  "dependencies": { "ws": "^8.18.0" }
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "nodemailer": "^11.4.1",
+    "ws": "^8.18.0"
+  }
 }

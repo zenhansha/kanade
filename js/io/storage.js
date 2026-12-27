@@ -1,32 +1,44 @@
-// 端末内保存（IndexedDB）。iPad の Safari/ホーム画面アプリでも、データは端末の中だけに残る
-const DB = 'kanade', STORE = 'docs', VER = 1;
-let dbp = null;
-function db() {
-  if (!dbp) dbp = new Promise((ok, ng) => {
-    const rq = indexedDB.open(DB, VER);
-    rq.onupgradeneeded = () => { const d = rq.result; if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: 'id' }); };
+// 端末内保存（IndexedDB）。ログインしていれば、ここにあるものがクラウドにも送られる（js/ui/cloud.js）
+//   kanade … 楽譜そのもの / kanade-index … 一覧に出す分だけ（楽譜を全部読み込まなくても、すぐ一覧を出せるように）
+const open = (name) => {
+  let p = null;
+  return () => p ||= new Promise((ok, ng) => {
+    const rq = indexedDB.open(name, 1);
+    rq.onupgradeneeded = () => { const d = rq.result; if (!d.objectStoreNames.contains('docs')) d.createObjectStore('docs', { keyPath: 'id' }); };
     rq.onsuccess = () => ok(rq.result);
     rq.onerror = () => ng(rq.error);
   });
-  return dbp;
-}
-function tx(mode, fn) {
-  return db().then(d => new Promise((ok, ng) => {
-    const t = d.transaction(STORE, mode);
-    const st = t.objectStore(STORE);
-    const r = fn(st);
-    t.oncomplete = () => ok(r && 'result' in r ? r.result : r);
-    t.onerror = () => ng(t.error);
-  }));
-}
+};
+const run = (db) => (mode, fn) => db().then(d => new Promise((ok, ng) => {
+  const t = d.transaction('docs', mode);
+  const r = fn(t.objectStore('docs'));
+  t.oncomplete = () => ok(r && 'result' in r ? r.result : r);
+  t.onerror = () => ng(t.error);
+  t.onabort = () => ng(t.error || new Error('保存できませんでした'));
+}));
+const tx = run(open('kanade')), ix = run(open('kanade-index'));
+const brief = (d) => {
+  const c = d.collab;
+  return {
+    id: d.id, title: d.title, updated: d.updated, pinned: !!d.pinned, fileName: d.fileName || null, local: !!d.local, summary: d.summary || (d.score ? `${d.score.parts.length}パート・${d.score.measures.length}小節` : ''),
+    collabId: c?.id || null, ...(c ? { acct: c.acct || null, fresh: !!c.fresh, dirty: !!c.dirty, rev: c.rev, epoch: c.epoch, role: c.role, mine: !!c.mine, shared: c.shared !== false, claim: !!c.ownerKey && !c.owned } : {}),
+  };
+};
 export const storage = {
   async list() {
-    const all = await tx('readonly', st => st.getAll());
-    return (all || []).map(d => ({ id: d.id, title: d.title, updated: d.updated, pinned: !!d.pinned, collabId: d.collab?.id || null, fileName: d.fileName || null, summary: d.summary || (d.score ? `${d.score.parts.length}パート・${d.score.measures.length}小節` : '') })).sort((a, b) => b.updated - a.updated);
+    const [keys, idx] = await Promise.all([tx('readonly', st => st.getAllKeys()), ix('readonly', st => st.getAll()).catch(() => [])]);
+    const have = new Map(idx.map(x => [x.id, x])), out = [];
+    for (const k of keys) {
+      let r = have.get(k); have.delete(k);
+      if (!r) { const d = await tx('readonly', st => st.get(k)); if (!d) continue; r = brief(d); await ix('readwrite', st => st.put(r)).catch(() => {}); }
+      out.push(r);
+    }
+    for (const k of have.keys()) await ix('readwrite', st => st.delete(k)).catch(() => {});
+    return out.sort((a, b) => b.updated - a.updated);
   },
   get: (id) => tx('readonly', st => st.get(id)),
-  put: (doc) => tx('readwrite', st => st.put(doc)),
-  remove: (id) => tx('readwrite', st => st.delete(id)),
+  put: async (doc) => { await tx('readwrite', st => st.put(doc)); await ix('readwrite', st => st.put(brief(doc))).catch(() => {}); },
+  remove: async (id) => { await tx('readwrite', st => st.delete(id)); await ix('readwrite', st => st.delete(id)).catch(() => {}); },
   // 同じファイル（PC のファイルハンドル）をもう開いたことがあれば、その楽譜を返す
   async findByHandle(handle) {
     if (!handle || !handle.isSameEntry) return null;

@@ -5,6 +5,8 @@ import * as E from './core/edit.js';
 import * as K from './core/marks.js';
 import { History } from './core/history.js';
 import { Collab } from './ui/collab.js';
+import { Cloud, CLOUD_I } from './ui/cloud.js';
+import { ensureIds } from './collab/doc.js';
 import { TYPE_TICKS, dottedTicks, spellMidi, midiOf, diatonic, fromDiatonic, keyAlter, pitchName, STEP_JA, TPQ, TYPE_JA, CLEFS, keyNameJa, beatTicks, ticksToType } from './core/music.js';
 import { layoutScore } from './engrave/layout.js';
 import { ScoreView } from './ui/view.js';
@@ -98,6 +100,7 @@ export class App {
     this.learn = new Learn(this);
     this.notice = new UpdateNotice(this);
     this.collab = new Collab(this);
+    this.cloud = new Cloud(this);
     prefs.on((ids) => this.applyPrefs(ids));
     this.applyPrefs(['*']);
     this.player.onLoading = () => this.toast('ピアノの音を読み込んでいます…', 2500);
@@ -131,13 +134,14 @@ export class App {
       const last = localStorage.getItem('kanade.last');
       if (last) { const doc = await storage.get(last); if (doc) { this.openDoc(doc); opened = true; } }
     } catch (e) { console.warn(e); }
-    if (!opened) this.newDoc(createScore({ insts: ['piano'], title: '無題', measures: prefs.get('newMeasures') }), { transient: true });
+    if (!opened) this.newBlank();
     const launched = 'launchQueue' in window && new URLSearchParams(location.search).has('file');
     // 「新しい版に更新」で読み込み直したときは、作業していた楽譜にそのまま戻る
     const resume = this.notice.takeResume();
     const shared = location.hash.startsWith('#s='); // 共有のリンクから開いた
     if (!((startLast || resume) && opened) && !launched) this.home.show('launch').then(() => { if (shared) this.collab.fromHash(); });
     else if (shared) this.collab.fromHash();
+    this.collab.startup();
     await document.fonts.load('20px Bravura').catch(() => {});
     this.view.resetZoom();
     this.relayout();
@@ -150,17 +154,25 @@ export class App {
   }
 
   // ───────── ドキュメント ─────────
-  // opts.id = 既存の楽譜として開き直すとき、opts.handle = PC のファイル（.kanade）
+  // 何も保存しない、仮の白紙（起動したときに開く楽譜がない・開いていた楽譜を消した）
+  newBlank() {
+    try { localStorage.removeItem('kanade.last'); } catch (e) { /* 使えない環境 */ }
+    this.newDoc(createScore({ insts: ['piano'], title: '無題', measures: prefs.get('newMeasures') }), { transient: true });
+    if (this.home.visible) this.home.canBack = false;
+    if (this.L) { this.relayout(); this.updateTitle(); }
+  }
+  // opts.id = 既存の楽譜として開き直すとき、opts.handle = PC のファイル（.kanade）、opts.local = この端末だけに置く
   newDoc(score, opts = {}) {
     this.score = score;
-    E.dropRedundant(score);
+    E.dropRedundant(score); ensureIds(score);
+    this.localOnly = !!opts.local;
     this.docId = opts.id || storage.newId();
     this.fileHandle = opts.handle || null; this.fileName = opts.handle ? opts.handle.name : null; this.fileDirty = false;
     this.transient = !!opts.transient;
     this.history.clear();
     this.resetDocState();
-    this.collab?.attach(opts.collab);
-    this.save();
+    this.collab?.attach(opts.collab, !opts.id);
+    this.save(); this.updateSaveState();
   }
   resetDocState() {
     const st = this.state;
@@ -173,19 +185,20 @@ export class App {
   openDoc(doc) {
     this.transient = false;
     this.score = doc.score;
-    E.dropRedundant(this.score);
+    E.dropRedundant(this.score); ensureIds(this.score);
+    this.localOnly = !!doc.local;
     this.docId = doc.id;
     this.fileHandle = doc.handle || null; this.fileName = doc.fileName || null; this.fileDirty = !!doc.fileDirty;
     this.history.clear();
     this.resetDocState();
     if (!this.sandbox) try { localStorage.setItem('kanade.last', doc.id); } catch (e) { /* プライベートモード */ }
-    this.collab?.attach(doc.collab);
+    this.collab?.attach(doc.collab); this.updateSaveState();
   }
   async save() {
     if (!this.score || this.transient || this.sandbox) return;
     clearTimeout(this.saveTimer);
     const old = await storage.get(this.docId).catch(() => null);
-    const doc = { id: this.docId, title: this.score.meta.title || '無題', updated: Date.now(), score: this.score, handle: this.fileHandle, fileName: this.fileName, fileDirty: this.fileDirty, collab: this.collab?.saved() || null, pinned: !!old?.pinned, summary: `${this.score.parts.length}パート・${this.score.measures.length}小節` };
+    const doc = { id: this.docId, title: this.score.meta.title || '無題', updated: Date.now(), score: this.score, handle: this.fileHandle, fileName: this.fileName, fileDirty: this.fileDirty, collab: this.collab?.saved() || null, local: this.localOnly, pinned: !!old?.pinned, summary: `${this.score.parts.length}パート・${this.score.measures.length}小節` };
     try {
       await storage.put(doc);
       localStorage.setItem('kanade.last', this.docId);
@@ -193,20 +206,37 @@ export class App {
       this.updateSaveState();
     } catch (e) { console.warn('保存失敗', e); }
   }
-  // 上のバーの「保存しました」（Word の自動保存の表示）
+  // 今の楽譜が、どこまで保存できているか。icon は js/ui/cloud.js の印
+  saveInfo() {
+    const c = this.collab, s = c?.s, uid = c?.uid;
+    if (this.sandbox) return { icon: this.cloud?.demo ? 'ok' : 'dev', ja: this.cloud?.demo ? 'クラウドに保存済み（練習）' : '練習用（保存しません）', more: 'チュートリアルの練習用の楽譜です。終わると、元の楽譜に戻ります' };
+    if (this.transient) return null;
+    if (c?.on) {
+      const wait = s.pend.length > 0, acct = s.info.acct && s.info.acct === uid;
+      if (c.shared) return s.online ? { icon: wait ? 'up' : 'ok', ja: wait ? '送っています…' : '共有中', more: 'みんなの楽譜に反映されています' } : { icon: 'off', ja: 'オフライン', more: 'つながったら、直した所を自動で送ります' };
+      if (s.refused) return { icon: 'off', ja: 'クラウドに保存できていません', more: s.refused, dirty: true };
+      if (!acct) return { icon: 'off', ja: 'この端末に保存済み', more: 'ログインすると、クラウドにも保存されます' };
+      if (s.online) return { icon: wait ? 'up' : 'ok', ja: wait ? 'クラウドに保存中…' : 'クラウドに保存済み', more: 'ログインしたどの端末からでも、続きを書けます' };
+      return s.tries < 2 && !s.held ? { icon: 'up', ja: 'クラウドに接続中…', more: 'この端末には、もう保存されています' } : { icon: 'off', ja: 'この端末に保存済み', more: 'ネットにつながったら、自動でクラウドに保存します' };
+    }
+    if (this.fileName && this.fileDirty) return { icon: 'dev', ja: '● 未保存', more: `ファイル：${this.fileName}（Ctrl+S でファイルに保存）`, dirty: true };
+    return { icon: 'dev', ja: this.saveTimer && this.pendingSave ? '保存中…' : '保存済み', more: this.fileName ? `ファイル：${this.fileName}` : uid ? 'この端末だけに保存しています' : 'この端末だけに保存しています。ログインすると、クラウドにも保存できます' };
+  }
+  // 上のバーの「保存済み」。せまい画面では、印だけになる
   updateSaveState() {
-    const el = document.getElementById('saveState');
-    if (!el) return;
-    if (this.sandbox) { el.textContent = '練習用（保存しません）'; el.classList.remove('dirty'); el.title = 'チュートリアルの練習用の楽譜です。終わると、元の楽譜に戻ります'; return; }
-    if (this.transient) { el.textContent = ''; return; }
-    if (this.collab?.on) { const s = this.collab.s; el.textContent = s.online ? (s.pend.length ? '送っています…' : '共有中') : 'オフライン'; el.classList.remove('dirty'); el.title = s.online ? 'みんなの楽譜に反映されています' : 'つながったら、直した所を自動で送ります'; return; }
-    el.textContent = this.fileName && this.fileDirty ? '● 未保存' : this.saveTimer && this.pendingSave ? '保存中…' : '保存済み';
-    el.classList.toggle('dirty', !!(this.fileName && this.fileDirty));
-    el.title = this.fileName ? `ファイル：${this.fileName}${this.fileDirty ? '（Ctrl+S でファイルに保存）' : ''}` : 'この端末に自動で保存しています';
+    const el = document.getElementById('saveState'); if (!el) return;
+    const i = this.saveInfo(), key = JSON.stringify(i); if (key === this.saveKey) return; this.saveKey = key; if (this.home?.visible) this.cloud?.paint(true);
+    el.hidden = !i; if (!i) return;
+    el.innerHTML = `${CLOUD_I[i.icon]}<span>${i.ja}</span>`; el.classList.toggle('dirty', !!i.dirty); el.classList.toggle('off', i.icon === 'off'); el.title = i.more; el.setAttribute('aria-label', i.ja);
+  }
+  saveMenu(at) {
+    const i = this.saveInfo(), c = this.collab; if (!i) return;
+    this.dialogs.menu(at, [{ head: `${i.ja}<small class="sm-more">${i.more.replace(/[&<>]/g, '')}</small>` },
+      ...(this.sandbox ? [] : [...(c.on ? [{ label: '前の版を見る…', run: () => c.openShared('ver') }] : []), ...(c.uid && !c.on ? [{ label: 'クラウドに保存する', run: () => { this.localOnly = false; c.adopt(); this.toast('クラウドに保存します'); } }] : []), { label: c.uid ? '楽譜の一覧' : 'ログイン・アカウントを作る…', run: () => (c.uid ? this.home.show() : c.showAccount()) }])]);
   }
   scheduleSave() {
     if (this.sandbox) return;
-    this.transient = false;
+    this.transient = false; if (!this.collab?.on) ensureIds(this.score); // あとでログインしても「元に戻す」を引きつげるように、小節とパートに名札を付けておく
     this.collab?.changed(); // 共同編集：直した所を送る
     this.pendingSave = true;
     clearTimeout(this.saveTimer); this.saveTimer = setTimeout(() => { this.pendingSave = false; this.save(); }, prefs.get('saveDelay') * 1000);
@@ -224,7 +254,8 @@ export class App {
   // saveAs = 名前を付けて保存（iPad では .kanade ファイルを書き出して「ファイル」アプリなどへ）
   async saveToFile(saveAs = false) {
     if (this.sandbox) return this.toast('練習用の楽譜なので、保存はしません');
-    if (!canPickFiles && !saveAs) { await this.save(); return this.toast('この端末に保存しました'); }
+    // クラウドの楽譜は、Ctrl+S でもクラウドへ（PC のファイルとして開いたものだけ、ファイルに上書き）
+    if (!saveAs && (!canPickFiles || (this.collab.on && !this.fileHandle))) { this.transient = false; if (this.collab.on && !this.collab.s.online && !this.collab.s.held) this.collab.s.open(); await this.save(); this.updateSaveState(); const i = this.saveInfo(); return this.toast(i.icon === 'ok' || i.icon === 'up' ? 'クラウドに保存しています（自動で保存されます）' : `この端末に保存しました${this.collab.on ? `。${i.more}` : ''}`, 2200); }
     const blob = new Blob([serializeKanade(this.score)], { type: KANADE_MIME });
     try {
       let h = saveAs ? null : this.fileHandle;
@@ -1584,6 +1615,7 @@ export class App {
     $('btnZoomOut').onclick = () => this.view.setZoom(this.view.zoom / 1.15);
     $('zoomLabel').onclick = () => this.zoomToFit();
     $('btnHome').onclick = () => this.home.show('home');
+    $('saveState').onclick = (e) => this.saveMenu(e.currentTarget);
     $('btnSearch').onclick = () => this.ribbon.openSearch();
     document.querySelectorAll('#statusbar [data-arr]').forEach(b => { b.onclick = () => this.setArrange(b.dataset.arr); });
     $('btnRec').onclick = () => (this.tools.rec.active ? this.tools.stopRec() : this.tools.hyperscribe());

@@ -36,19 +36,31 @@
 .cl-code { font: 700 26px/1.4 ui-monospace, Consolas, monospace; letter-spacing: .08em; text-align: center; padding: 14px; border-radius: 10px; background: var(--chrome-2); user-select: text; -webkit-user-select: text; word-break: break-all; }
 .cl-or { text-align: center; color: var(--muted); font-size: 13px; }
 .ac-box { max-width: 460px; padding: 18px; margin: 14px 0; border: 1px solid var(--line); border-radius: 14px; background: var(--chrome); }
-.ac-box .field input { font-size: 16px; }
+.ac-box .field input { font-size: 16px; } .ac-box > p:first-child { margin-top: 0; } .ac-box > .cl-row:last-child { margin-bottom: 0; }
 .cl-doc { cursor: pointer; } .cl-doc em { color: var(--accent); font-style: normal; font-weight: 700; }
 /* 上のバー：共有のボタンと人の顔が入っても、右端の「?」までが必ず画面に入るように、せまいほど省く */
 .tbar .brand { min-width: 72px; }
 .tb.share::after { content: attr(data-n); display: none; min-width: 17px; height: 17px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font: 700 11px/17px system-ui, sans-serif; }
-@media (max-width: 1500px) { .savest, .tb.share span, .tb.search span, #btnMidi span:not(.dot) { display: none; } .tb.share, .tb.search { padding: 0 8px; } }
+@media (max-width: 1660px) { .savest span, .tb.share span, .tb.search span, #btnMidi span:not(.dot) { display: none; } .tb.share, .tb.search { padding: 0 8px; } }
 @media (max-width: 1400px) { .tbar #btnRewind { display: none; } .rt { padding: 0 9px; } }
-@media (max-width: 1250px) { .tbar #btnFull { display: none; } .tbar > .sep { margin: 0 2px; } .rt { padding: 0 5px; } .peers .pface:nth-child(n+2) { display: none; } /* 顔は1人だけ。全部で何人かは、共有ボタンの数字で */ .tb.share[data-n]::after { display: block; position: absolute; right: 0; top: 2px; } .tb.share { position: relative; } }
-@media (max-width: 1078px) { .rt { padding: 0 11px; } .tbar #btnMidi { order: 6; padding: 0 8px; } .tbar > .rtabs { flex-basis: calc(100% - 90px); } }
+@media (max-width: 1310px) { .tbar #btnFull { display: none; } .tbar > .sep { margin: 0 2px; } .rt { padding: 0 5px; } .peers .pface:nth-child(n+2) { display: none; } /* 顔は1人だけ。全部で何人かは、共有ボタンの数字で */ .tb.share[data-n]::after { display: block; position: absolute; right: 0; top: 2px; } .tb.share { position: relative; } }
+@media (max-width: 1110px) { .rt { padding: 0 11px; } .tbar #btnMidi { order: 6; padding: 0 8px; } .tbar > .rtabs { flex-basis: calc(100% - 90px); } }
 @media (max-width: 800px) { .tbar > .sep, .tbar > .qat { display: none; } }
 @media (max-width: 700px) { .tbar #btnRec, .tbar #btnTempo { display: none; } }
-@media (max-width: 600px) { .peers { display: none; } .tbar .tb.icon { width: 34px; min-width: 34px; } .rt { padding: 0 9px; } .tbar .brand { min-width: 48px; flex: 1 1 48px; padding: 6px 4px; max-width: none; } .tbar > .spacer { display: none; } }
-/* 共有の楽譜の一覧 */
-.cl-doc { grid-template-columns: 1fr 120px 200px; }
-@media (max-width: 700px) { .cl-doc { grid-template-columns: 1fr; gap: 2px; padding: 12px; } .cl-doc > span:not(.hl-n) { color: var(--muted); } .cl-doc .hl-n { font-size: 15px; } }
+@media (max-width: 385px) { .tbar #saveState:not(.off):not(.dirty) { display: none; } }
+@media (max-width: 600px) { .savest { padding: 0; margin: 0; width: 24px; justify-content: center; } .peers { display: none; } .tbar .tb.icon { width: 34px; min-width: 34px; } .rt { padding: 0 9px; } .tbar .brand { min-width: 48px; flex: 1 1 48px; padding: 6px 4px; max-width: none; } .tbar > .spacer { display: none; } }
+/* クラウド */
+.hm-row-h > .hm-tools { flex: none; max-width: 100%; } .hm-row-h > .hm-tools .hm-search { flex: 1 1 auto; min-width: 0; } .hm-tools .hm-search input { min-width: 60px; }
+.hm-sync { flex: 1 0 auto; max-width: 100%; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); min-width: 0; } .hm-sync:empty { display: none; } .hm-sync .cli { width: 19px; height: 19px; flex: none; } .hm-sync.ok .cli { color: var(--accent); } .hm-sync.off { color: #b45309; } .hm-sync.busy .cli { animation: clb 1.2s ease-in-out infinite alternate; }
+@keyframes clb { from { opacity: .35; } to { opacity: 1; } }
+.stb { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; vertical-align: -3px; font-style: normal; color: var(--muted); } .stb .cli { width: 16px; height: 16px; } .stb.wait, .stb.out { color: #b45309; }
+.dc-b b > span { overflow: hidden; text-overflow: ellipsis; }
+.th-c { display: flex; align-items: center; justify-content: center; height: 100%; color: #9aa3b5; } .th-c .cli { width: 44px; height: 44px; }
+.hm-trash { gap: 6px; padding: 0 10px; color: var(--muted); font-size: 13px; } .hm-trash .lsvg { width: 18px; height: 18px; } .hm-trash[hidden] { display: none; }
+.hm-list.tr .hl-r { grid-template-columns: 1fr 80px auto; cursor: default; } .hm-list.tr .hl-r:hover { background: none; } .tr-b { display: flex; gap: 8px; }
+.hm-cloud { display: flex; align-items: center; gap: 14px; margin: 22px 0 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--chrome); } .hm-cloud > i { color: var(--accent); display: flex; } .hm-cloud .cli { width: 32px; height: 32px; } .hm-cloud p { flex: 1; min-width: 0; margin: 0; } .hm-cloud b { font-size: 14.5px; } .hm-cloud small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.55; color: var(--muted); } .hm-cloud .btn { flex: none; }
+.hn.me .pface { width: 24px; height: 24px; font-size: 12px; border: 0; } .hn.me span { overflow: hidden; text-overflow: ellipsis; }
+.cl-num { font-size: 24px !important; letter-spacing: .3em; text-align: center; } .cl-yet { display: block; }
+.ac-use { height: 8px; border-radius: 4px; background: var(--chrome-2); overflow: hidden; margin: 8px 0; } .ac-use span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+@media (max-width: 700px) { .hm-cloud { flex-wrap: wrap; gap: 10px; } .hm-cloud p { flex: 1 1 70%; } .hm-list.tr .hl-r { grid-template-columns: 1fr auto; } .tr-b { grid-column: 1 / -1; } }
 @media print { .peers { display: none; } }

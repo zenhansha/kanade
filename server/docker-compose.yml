@@ -10,8 +10,8 @@ services:
       ORIGINS: https://zenhansha.github.io
       BASE_URL: https://kanade.152-70-104-86.sslip.io
       TRUST_PROXY: "1"
-      MAX_DISK_GB: "4"
-    env_file: [{ path: .env, required: false }]   # Google・Microsoft・Apple の鍵（README を見る）
+      MAX_DISK_GB: "10"
+    env_file: [{ path: .env, required: false }]   # 確認メールの鍵、Google などの鍵（README を見る）
     volumes: [kanade-data:/data]
     networks: [web]
     read_only: true

@@ -366,7 +366,8 @@ svg.page .sel text, svg.page .hov text, svg.page .playing text { stroke: none !i
 :root { --tb-h: 46px; --rb-h: 68px; }
 .tbar { height: var(--tb-h); display: flex; align-items: center; gap: 2px; padding: 0 8px; overflow-x: auto; scrollbar-width: none; }
 .tbar::-webkit-scrollbar { display: none; }
-.savest { font-size: 11.5px; color: var(--muted); white-space: nowrap; flex: none; margin-right: 4px; }
+.savest { display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 6px; border: 0; border-radius: 8px; background: none; font-size: 11.5px; color: var(--muted); white-space: nowrap; flex: none; margin-right: 2px; cursor: pointer; }
+.savest:hover { background: var(--accent-soft); } .savest[hidden] { display: none; } .savest .cli { width: 20px; height: 20px; } .savest.off { color: #b45309; } .sm-more { display: block; font-weight: 400; max-width: 260px; white-space: normal; line-height: 1.5; margin-top: 2px; }
 .savest.dirty { color: var(--input); font-weight: 600; }
 .rtabs { display: flex; align-items: stretch; height: 100%; margin-left: 6px; flex: none; }
 .rt { border: 0; background: transparent; padding: 0 12px; font-size: 14.5px; cursor: pointer; position: relative; color: var(--text); white-space: nowrap; border-radius: 6px 6px 0 0; }
@@ -588,7 +589,7 @@ svg.page.thumb .sel, svg.page.thumb .sel * { fill: inherit !important; }
   .tile { height: 60px; }
 }
 /* iPad 縦（1024px）でも上のバーが1行に収まるように */
-@media (max-width: 1180px) { .savest, .tb.search span, #btnMidi span:not(.dot) { display: none; } .rt { padding: 0 9px; } #btnRewind { display: none; } }
+@media (max-width: 1180px) { .savest span, .tb.search span, #btnMidi span:not(.dot) { display: none; } .rt { padding: 0 9px; } #btnRewind { display: none; } }
 @media (max-width: 860px) { .brand { max-width: 22vw; } .rt { padding: 0 7px; font-size: 13.5px; } }
 
 /* ───────── 環境設定（v13） ───────── */
@@ -693,7 +694,7 @@ svg.page .lcand text { stroke: none !important; }
 .lp-tip { position: absolute; padding: 6px 10px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 650; white-space: nowrap; box-shadow: 0 2px 10px rgba(0,0,0,.2); }
 .lp-tip.no { background: #8a8f99; }
 /* iPad を縦に持ったとき：上のバーを2段にする（1段目 = 家・曲名・検索・取り消し・再生・歯車・使い方、2段目 = リボンのタブ）。右のほうのボタンが画面の外に出ないように */
-@media (max-width: 1078px) {
+@media (max-width: 1110px) {
   .tbar { flex-wrap: wrap; height: auto; padding-top: 2px; row-gap: 0; }
   .tbar > .rtabs { order: 5; flex: 1 1 calc(100% - 50px); height: 38px; margin-left: 4px; overflow-x: auto; scrollbar-width: none; }
   .tbar > .rcol { order: 6; }

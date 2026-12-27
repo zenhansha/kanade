@@ -28,7 +28,8 @@ export class Session {
   // ───── つなぐ ─────
   open() {
     if (this.closed) return;
-    clearTimeout(this.retryT);
+    clearTimeout(this.retryT); this.held = false;
+    if (this.info.fresh) return this.host.blank?.() ? undefined : this.create(); // まだ何も書いていない白紙は、送らない
     if (this.ws) { this.ws.onclose = this.ws.onmessage = null; try { this.ws.close(); } catch (e) { /* もう閉じている */ } }
     let ws; try { ws = new this.Socket(this.url); } catch (e) { return this.retry(); }
     this.ws = ws; const openT = setTimeout(() => ws.close(), 12000);
@@ -36,6 +37,17 @@ export class Session {
     ws.onmessage = (e) => { clearTimeout(openT); let x; try { x = JSON.parse(e.data); } catch (er) { return; } this.on(x); };
     ws.onclose = () => { clearTimeout(openT); if (this.ws === ws) { this.ws = null; this.retry(); } };
     ws.onerror = () => {};
+  }
+  // まだサーバーに置いていない楽譜を置く。置けたら、つなぐ（つながらない間の編集は、ためておいてあとで送る）
+  async create() {
+    if (this.making) return; this.making = true; let r = null;
+    try { r = await this.host.create({ id: this.info.id, doc: D.packDoc(this.conf), title: this.host.score.meta?.title || '無題' }); } catch (e) {
+      this.making = false; if (this.closed) return;
+      if (!e.status || e.status >= 500 && e.status !== 507 || e.status === 429) return this.retry();
+      this.refused = e.message; if (!this.host.refused?.(e)) this.hold(); return;
+    }
+    this.making = false; this.refused = null; this.info.fresh = false; this.info.key = r.key; this.epoch = r.epoch; this.rev = r.rev;
+    if (!this.closed) this.open();
   }
   // iPad のスリープや Wi-Fi の切り替えのあとは、切れているのに「つながっている」ままのことがある。返事がなければ、つなぎ直す
   probe(ms = 6000) {
@@ -60,7 +72,7 @@ export class Session {
   on(x) {
     this.heard = true;
     if (x.t === 'init') {
-      this.me = x.me; this.role = x.role; this.info.role = x.role; this.info.link = x.link; this.info.owned = x.owned; this.name = x.name; this.color = x.color; this.tries = 0;
+      this.me = x.me; this.role = x.role; this.info.role = x.role; this.info.link = x.link; this.info.owned = x.owned; this.info.mine = x.mine; this.info.shared = x.shared; this.name = x.name; this.color = x.color; this.tries = 0;
       if (x.doc) {
         try { D.checkDoc(x.doc); } catch (e) { return this.gone('この楽譜は読み込めませんでした'); }
         if (x.epoch !== this.epoch) this.undoS = this.redoS = [];
@@ -76,10 +88,16 @@ export class Session {
     else if (x.t === 'rej') { this.pend = this.pend.filter(p => p.n !== x.n); this.host.notify?.('この変更は共有できなかったので、元に戻しました：' + x.why); this.refresh(true); }
     else if (x.t === 'peers') { this.peers = x.list; for (const k of [...this.pres.keys()]) if (!x.list.some(p => p.id === k)) this.pres.delete(k); this.host.onPeers?.(); }
     else if (x.t === 'p') { this.pres.set(x.id, x.s); this.host.onPresence?.(); }
-    else if (x.t === 'role') { this.role = x.role; this.info.role = x.role; this.info.link = x.link; this.host.onState?.(); this.host.notify?.(this.canEdit ? 'この楽譜を直せるようになりました' : '「見るだけ」に変わりました'); if (!this.canEdit) { this.pend = []; this.refresh(true); } }
-    else if (x.t === 'gone') { if (x.retry) return; this.gone(x.why); }
+    else if (x.t === 'role') { const was = this.role; this.role = x.role; this.info.role = x.role; this.info.link = x.link; this.info.shared = x.shared; this.host.onState?.(); if (was !== x.role) this.host.notify?.(this.canEdit ? 'この楽譜を直せるようになりました' : '「見るだけ」に変わりました'); if (!this.canEdit) { this.pend = []; this.refresh(true); } }
+    else if (x.t === 'gone') { if (x.retry) return; if (this.host.hold?.(x)) return this.hold(); this.gone(x.why, x); }
   }
-  gone(why) { this.close(); this.host.onGone?.(why); }
+  gone(why, x = {}) { this.close(); this.host.onGone?.(why, x); }
+  // つなぐのをやめて待つ（ログインが切れている間など）。編集は続けられて、open() でまたつながる
+  hold() {
+    this.held = true; clearTimeout(this.retryT);
+    if (this.ws) { this.ws.onclose = this.ws.onmessage = null; try { this.ws.close(); } catch (e) { /* もう閉じている */ } this.ws = null; }
+    this.pres.clear(); this.peers = []; this.host.onPeers?.(); this.setState('offline'); this.host.onState?.();
+  }
   take(o) { // 順番の決まった変更を1つ受け取る（自分が送って、返事をもらう前に切れたものも混ざっている）
     try { D.checkChange(o.c); } catch (e) { return; }
     if (this.pend[0]?.n === o.n) this.pend.shift();
@@ -134,5 +152,6 @@ export class Session {
   sendPres(s) { const j = JSON.stringify(s); if (j === this.lastPres || !this.online) return; this.lastPres = j; this.send({ t: 'p', s }); }
 
   // 端末に保存しておくもの（つぎに開いたとき、続きからつなぐ）
-  saved() { return { ...this.info, epoch: this.epoch, rev: this.rev, base: D.packDoc(this.conf) }; }
+  // dirty = まだ送り終わっていない変更がある
+  saved() { return { ...this.info, epoch: this.epoch, rev: this.rev, dirty: this.pend.length > 0, base: D.packDoc(this.conf) }; }
 }
