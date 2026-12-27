@@ -239,7 +239,7 @@ export class Live {
     const worst = r.worst.length ? r.worst.map(w => `<div class="pr-row"><span>第${w.m + 1}小節（${w.n}回）</span><button class="btn" data-listen="${w.m}">ゆっくり聞く</button><button class="btn" data-again="${w.m}">もう一度弾く</button></div>`).join('') : '<p>間違えた小節はありません 🎉</p>';
     const bd = a.dialogs.open({
       title: finished ? '練習の結果：最後まで弾けました' : '練習の結果', narrow: true,
-      body: `<div class="pr-big">${pct}<small>%</small></div>
+      body: `<div class="pr-big">${r.ok + r.wrong ? `${pct}<small>%</small>` : '—'}</div>
         <p style="text-align:center;margin:0 0 12px">正しく弾けた音 ${r.ok} ／ 間違えた音 ${r.wrong}${finished ? '' : `　（第${lastM + 1}小節まで）`}</p>
         <h3 style="margin:8px 0 6px;font-size:14px">間違いの多かった小節</h3>${worst}
         <p style="color:var(--muted);font-size:13px;margin:10px 0 0">「ゆっくり聞く」は 70% の速さから、くり返すたびに少しずつ速くなります。</p>`,

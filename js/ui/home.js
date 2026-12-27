@@ -14,6 +14,7 @@ const NAV_I = {
   open: sv('M3 7h6l2 2h10v10H3zM3 7V5h6'), info: sv('M12 3a9 9 0 1 0 .1 0M12 11v6M12 7.5v.5'), save: sv('M5 3h11l3 3v15H5zM8 3v6h8V3M8 21v-7h8v7'),
   saveAs: sv('M5 3h11l3 3v8M8 3v6h8V3M5 3v18h7M16 16l2 2 4-4'), exp: sv('M12 3v12M7 8l5-5 5 5M4 15v6h16v-6'), print: sv('M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z'),
   close: sv('M6 6l12 12M18 6 6 18'), opt: sv('M12 8a4 4 0 1 0 .1 0M4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4'),
+  news: sv('M12 3l2.2 5.6L20 10l-4.6 3.6L17 20l-5-3.4L7 20l1.6-6.4L4 10l5.8-1.4z'),
   help: sv('M12 3a9 9 0 1 0 .1 0M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17v.5'), pin: sv('M9 4h6l-1 6 3 3H7l3-3zM12 13v8'), more: sv('M5 12h.01M12 12h.01M19 12h.01'),
   search: sv('M11 4a7 7 0 1 0 .1 0M21 21l-5-5'), grid: sv('M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'), list: sv('M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01'),
 };
@@ -38,6 +39,7 @@ export class Home {
     try { this.listMode = localStorage.getItem('kanade.homeList') || 'grid'; } catch (e) { this.listMode = 'grid'; }
     this.el.addEventListener('click', (e) => this.onClick(e));
     this.el.addEventListener('input', (e) => {
+      if (this.app.learn.onInput(e)) return;
       if (e.target.id === 'hmSearch') { this.q = e.target.value; this.renderDocs(); }
       // 情報：タイトルなどはその場で楽譜に反映（元に戻すでも戻せる）
       const k = e.target.dataset?.meta;
@@ -59,7 +61,7 @@ export class Home {
     if (a.tools?.rec.active) a.tools.stopRec();
     a.dialogs.close();
     // launch = 起動したとき（Word と同じく、まだ何も開いていない扱い。最近の楽譜から選ぶ）
-    this.canBack = mode !== 'launch' && !!a.score && !a.transient;
+    this.canBack = mode !== 'launch' && !!a.score && (!a.transient || a.sandbox);
     this.page = mode === 'backstage' ? (this.canBack ? 'info' : 'home') : mode === 'launch' ? 'home' : mode;
     this.el.hidden = false;
     document.body.classList.add('home-open');
@@ -84,7 +86,7 @@ export class Home {
         ${nav('home', 'ホーム', 'home')}${nav('new', '新規', 'new')}${nav('open', '開く', 'open')}
         ${cb ? `<hr>${nav('info', '情報', 'info')}<button class="hn" data-act="save">${NAV_I.save}<span>保存</span></button><button class="hn" data-act="saveAs">${NAV_I.saveAs}<span>${canPickFiles ? '名前を付けて保存' : 'ファイルに書き出す'}</span></button>${nav('export', '書き出し', 'exp')}<button class="hn" data-act="print">${NAV_I.print}<span>印刷 / PDF</span></button><button class="hn" data-act="close">${NAV_I.close}<span>閉じる</span></button>` : ''}
         <div class="hm-sp"></div>
-        ${nav('options', '環境設定', 'opt')}<button class="hn" data-act="help">${NAV_I.help}<span>使い方</span></button>
+        ${nav('learn', '使い方', 'help')}${nav('news', '新機能', 'news')}${nav('options', '環境設定', 'opt')}
       </aside>
       <main class="hm-main" id="hmMain">${this.pageHtml()}</main>
       ${this.verHtml()}
@@ -132,9 +134,13 @@ export class Home {
       case 'info': return this.infoHtml();
       case 'export': return this.exportHtml();
       case 'options': return this.app.settings.html();
+      case 'learn': return this.app.learn.html();
+      case 'news': return this.app.learn.newsHtml();
       default: return `<h1>${greet()}</h1>
+        ${this.app.learn.cardHtml()}
         <div class="hm-row-h"><h2>新規</h2><button class="lnk" data-nav="new">その他のテンプレート →</button></div>
         ${this.tmplHtml(6)}
+        ${this.app.learn.newsStripHtml()}
         ${this.docsHtml('最近使った楽譜')}`;
     }
   }
@@ -239,6 +245,7 @@ export class Home {
   // ───────── 操作 ─────────
   async onClick(e) {
     const a = this.app;
+    if (a.learn.onClick(e)) return;
     const nv = e.target.closest('[data-nav]');
     if (nv) { this.page = nv.dataset.nav; return this.render(); }
     const more = e.target.closest('[data-more]');
@@ -260,7 +267,7 @@ export class Home {
       case 'saveAs': await a.saveToFile(true); return this.render();
       case 'print': this.hide(); return a.print();
       case 'close': this.canBack = false; this.page = 'home'; this.docs = await storage.list(); return this.render();
-      case 'help': return a.dialogs.help();
+      case 'help': return a.learn.open('course');
       case 'ver': return this.verTap();
       case 'install': return a.install();
       case 'grid': case 'list': this.listMode = act; try { localStorage.setItem('kanade.homeList', act); } catch (err) { /* 使えない環境 */ } return this.render();
@@ -280,6 +287,7 @@ export class Home {
   }
   async openDoc(id) {
     const a = this.app;
+    if (a.guide.active) a.guide.leave();
     if (this.canBack && id === a.docId) return this.hide();
     await a.save();
     const doc = await storage.get(id);

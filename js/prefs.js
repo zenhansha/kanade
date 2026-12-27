@@ -130,7 +130,8 @@ export class Prefs {
     take('startLast', 'kanade.startLast', x => x === '1');
     this.save();
   }
-  save() { try { this.store?.setItem(KEY, JSON.stringify(this.v)); } catch (e) { /* プライベートモードなど */ } }
+  // hold：チュートリアルの練習中。変えた設定を端末に残さない
+  save() { if (this.hold) return; try { this.store?.setItem(KEY, JSON.stringify(this.v)); } catch (e) { /* プライベートモードなど */ } }
   get(id) { return id in this.v ? clone(this.v[id]) : clone(DEF[id]?.def); }
   isDefault(id) { return !(id in this.v); }
   set(id, val) {
@@ -146,6 +147,13 @@ export class Prefs {
     for (const id of list) delete this.v[id];
     this.save();
     this.emit(list);
+  }
+  // まるごと入れかえる（練習の前後で、設定を元に戻すとき）
+  replace(v) {
+    const old = this.v, ids = [...new Set([...Object.keys(old), ...Object.keys(v)])].filter(k => JSON.stringify(old[k]) !== JSON.stringify(v[k]));
+    this.v = clone(v);
+    this.save();
+    if (ids.length) this.emit(ids);
   }
   on(fn) { this.subs.push(fn); }
   emit(ids) { for (const f of this.subs) { try { f(ids); } catch (e) { console.error(e); } } }

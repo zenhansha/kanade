@@ -693,3 +693,18 @@ svg.page .lcand text { stroke: none !important; }
 .lp-n i { position: absolute; height: 1.5px; background: var(--accent); margin-top: -0.75px; }
 .lp-tip { position: absolute; padding: 6px 10px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 650; white-space: nowrap; box-shadow: 0 2px 10px rgba(0,0,0,.2); }
 .lp-tip.no { background: #8a8f99; }
+/* iPad を縦に持ったとき：上のバーを2段にする（1段目 = 家・曲名・検索・取り消し・再生・歯車・使い方、2段目 = リボンのタブ）。右のほうのボタンが画面の外に出ないように */
+@media (max-width: 1020px) {
+  .tbar { flex-wrap: wrap; height: auto; padding-top: 2px; row-gap: 0; }
+  .tbar > .rtabs { order: 5; flex: 1 1 calc(100% - 50px); height: 38px; margin-left: 4px; overflow-x: auto; scrollbar-width: none; }
+  .tbar > .rcol { order: 6; }
+  .rt { padding: 0 11px; font-size: 14.5px; flex: none; }
+  .tbar .brand { max-width: 30vw; }
+}
+/* スマホ：1段目に入りきらないものは、リボンの中のボタンを使う（録音・テンポ・全画面） */
+@media (max-width: 600px) { .tbar > .sep, .tbar > .qat, .tbar #btnRec, .tbar #btnTempo, .tbar #btnFull { display: none; } .tbar .brand { max-width: 24vw; } .rt { padding: 0 9px; } }
+/* 画面鍵盤の上の帯：せまい画面では横にすべらせる（右のほうのボタンが押せなくならないように） */
+@media (max-width: 760px) { .pk-bar { overflow-x: auto; scrollbar-width: none; justify-content: flex-start; } .pk-bar > * { flex: none; } .pk-bar::-webkit-scrollbar { display: none; } }
+/* 音楽記号の文字は、見えない箱が上下にとても長い。そのままだと、上のボタンを押したつもりで、1つ下の段の記号が押されてしまう
+   → 絵や文字そのものは押す相手にしないで、ボタンの四角だけを当たりにする */
+button .mg, button .gsvg, button .mt, button svg, button i, button small, button kbd, .tiles button > *, .rpanel button > *, .pk-bar button > * { pointer-events: none; }

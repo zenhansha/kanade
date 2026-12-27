@@ -1464,6 +1464,7 @@ export function layoutScore(score0, opts = {}) {
     const id = `${it.k}:${it.r}`;
     if (fretBase[id] == null) { const sy = systems[it.k]; fretBase[id] = Math.min(-1.2, skyTop(it.k, it.r, sy.x0, sy.x1)) - 0.8; }
   }
+  const fretBox = [];
   for (const it of fretItems) {
     const shape = fretShape(it.d.text);
     const yb = fretBase[`${it.k}:${it.r}`];
@@ -1471,7 +1472,9 @@ export function layoutScore(score0, opts = {}) {
     rowsOut[it.k][it.r].s.push(`<g class="mk fret" data-id="${it.key}">${fs.svg}</g>`);
     ext(it.k, it.r, yb - fs.h, 4);
     addMark({ key: it.key, ref: it.ref, k: it.k, r: it.r, x0: it.x - 0.4, x1: it.x + fs.w + 0.4, y0: yb - fs.h, y1: yb + 0.3 });
+    fretBox.push([it.k, it.r, it.x - 0.2, it.x + fs.w + 0.4, yb - fs.h, yb + 0.3]);
   }
+  for (const q of fretBox) box(...q); // テンポや練習番号が重ならないように
   // shape = '320003' のような6弦→1弦のフレット。分からないコードは名前だけ
   function fretSvg(shape, x, yBot, name) {
     const parts = [];

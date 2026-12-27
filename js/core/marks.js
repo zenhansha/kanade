@@ -132,7 +132,7 @@ export const DYNAMICS = {
   ppp: { g: 'dynamicPPP', vel: 0.22 }, pp: { g: 'dynamicPP', vel: 0.32 }, p: { g: 'dynamicPiano', vel: 0.44 },
   mp: { g: 'dynamicMP', vel: 0.55 }, mf: { g: 'dynamicMF', vel: 0.66 }, f: { g: 'dynamicForte', vel: 0.78 },
   ff: { g: 'dynamicFF', vel: 0.9 }, fff: { g: 'dynamicFFF', vel: 1 },
-  fp: { g: 'dynamicFortePiano', vel: 0.44, accent: 0.78 }, sf: { g: 'dynamicSforzando', accent: 0.9 },
+  fp: { g: 'dynamicFortePiano', vel: 0.44, accent: 0.78 }, sf: { g: 'dynamicSforzando1', accent: 0.9 },
   sfz: { g: 'dynamicSforzato', accent: 0.95 }, sfp: { g: 'dynamicSforzandoPiano', vel: 0.44, accent: 0.9 },
   rfz: { g: 'dynamicRinforzando2', accent: 0.88 },
   pppp: { g: 'dynamicPPPP', vel: 0.15 }, ffff: { g: 'dynamicFFFF', vel: 1 }, fz: { g: 'dynamicForzando', accent: 0.9 },

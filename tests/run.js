@@ -1202,6 +1202,35 @@ test('バージョン：js/version.js と sw.js のキャッシュ名がそろ�
   eq(missing.join(', '), '', 'SHELL に入っていない js');
 });
 
+test('版の記録とレッスン：いちばん上が今の版・新しい順・レッスンと動画がそろっている', async () => {
+  const { RELEASES } = await import('../js/changelog.js');
+  const { LESSONS, LESSON, COURSE, CHAPTERS } = await import('../js/learn/lessons.js');
+  const { SAMPLES } = await import('../js/learn/samples.js');
+  const v = readVersion(fs.readFileSync(new URL('../js/version.js', import.meta.url), 'utf8'));
+  eq(RELEASES[0].v, v, 'changelog のいちばん上 = VERSION');
+  const bad = [];
+  RELEASES.forEach((r, i) => {
+    if (i && compareVersions(RELEASES[i - 1].v, r.v) <= 0) bad.push(r.v + '：順番');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date)) bad.push(r.v + '：日付');
+    if (!!r.title === !/\.0$/.test(r.v)) bad.push(r.v + '：見出しは、3つ目の数字が 0 の版だけに付ける');
+    if (!r.items.length) bad.push(r.v + '：中身がない');
+    for (const it of r.items) {
+      if (!['new', 'better', 'fix'].includes(it.kind) || !it.ja) bad.push(r.v + '：' + it.ja);
+      if (it.lesson && !LESSON[it.lesson]) bad.push(`${r.v}：レッスン ${it.lesson} がない`);
+      if (it.kind === 'new' && !it.lesson) bad.push(`${r.v}：${it.ja} にレッスンがない`);
+    }
+  });
+  eq(new Set(LESSONS.map(l => l.id)).size, LESSONS.length, 'レッスンの id は重ならない');
+  const chs = new Set(CHAPTERS.map(c => c.id)), dir = new URL('../videos/', import.meta.url);
+  for (const l of LESSONS) {
+    if (!chs.has(l.ch) || (COURSE.includes(l.id) && !chs.has(l.course))) bad.push(l.id + '：分類');
+    if (!l.title || !l.desc || !l.steps.length || l.steps.some(s => !s.t)) bad.push(l.id + '：説明');
+    if (!SAMPLES[l.score]) bad.push(l.id + '：練習用の楽譜');
+    for (const x of ['mp4', 'jpg']) if (!fs.existsSync(new URL(`${l.id}.${x}`, dir))) bad.push(`${l.id}.${x} がない（node tools/record_lessons.mjs ${l.id}）`);
+  }
+  eq(bad.join(' / '), '', 'おかしいところ');
+});
+
 test('環境設定：初期値・範囲の外は直す・初期値と同じなら保存しない・前の版の設定を引き継ぐ', () => {
   const mem = new Map([['kanade.arrange', 'scroll'], ['kanade.colorVoices', '0'], ['kanade.startLast', '1']]);
   const store = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };

@@ -29,7 +29,7 @@ tremolo1 tremolo2 tremolo3 tremolo4 buzzRoll
 noteheadTriangleUpBlack noteheadTriangleUpHalf noteheadTriangleUpWhole noteheadSquareBlack noteheadSquareWhite noteheadPlusBlack noteheadPlusHalf noteheadPlusWhole noteheadParenthesisLeft noteheadParenthesisRight noteheadDiamondWhole
 fingering0 fingering1 fingering2 fingering3 fingering4 fingering5 fingeringPLower fingeringILower fingeringMLower fingeringALower fingeringTLower
 wiggleVibratoMediumFast wiggleGlissando quindicesimaBassaMb repeat1Bar repeat2Bars codaSquare
-dynamicPPPP dynamicFFFF dynamicForzando dynamicSforzatoFF dynamicSforzandoPianissimo dynamicRinforzando1 dynamicSforzatoPiano
+dynamicPPPP dynamicFFFF dynamicForzando dynamicSforzando1 dynamicSforzatoFF dynamicSforzandoPianissimo dynamicRinforzando1 dynamicSforzatoPiano
 gClef15ma gClef15mb fClef8va fClef15mb metNoteHalfUp`.split(/\s+/);
 const out = { defaults: meta.engravingDefaults, glyphs: {} };
 for (const n of want) {

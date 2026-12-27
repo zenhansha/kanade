@@ -319,9 +319,9 @@ export class Ribbon {
     this.markTab();
     this.renderPanel();
   }
-  setCollapsed(c) {
+  setCollapsed(c, keep = true) {
     document.body.classList.toggle('rb-collapsed', c);
-    try { localStorage.setItem('kanade.rbCollapsed', c ? '1' : '0'); } catch (e) { /* 使えない環境 */ }
+    if (keep) try { localStorage.setItem('kanade.rbCollapsed', c ? '1' : '0'); } catch (e) { /* 使えない環境 */ }
     this.updateCollapseIcon();
     this.app.view.onResize();
   }
@@ -432,10 +432,10 @@ export class Ribbon {
     root.addEventListener('contextmenu', (e) => { const id = idOf(e.target); if (!id) return; e.preventDefault(); e.stopPropagation(); open(id, e.clientX, e.clientY); });
     let t = null, fired = false;
     root.addEventListener('pointerdown', (e) => {
+      fired = false;
       if (e.pointerType === 'mouse') return;
       const id = idOf(e.target);
       if (!id) return;
-      fired = false;
       const x = e.clientX, y = e.clientY;
       clearTimeout(t);
       t = setTimeout(() => { fired = true; open(id, x, y); }, prefs.get('longPress') + 150);
@@ -501,13 +501,14 @@ export class Ribbon {
     };
     a.dialogs.trackMenu(m);
   }
+  symCat(id) { return symbolById(id)?.cat || null; }
   applySymbol(id) {
     const s = symbolById(id);
     if (!s) return;
     this.app.synth.ensure();
     s.run(this.app);
     this.recent = [id, ...this.recent.filter(x => x !== id)].slice(0, 12);
-    try { localStorage.setItem('kanade.recentSym', JSON.stringify(this.recent)); } catch (e) { /* 使えない環境 */ }
+    if (!this.app.sandbox) try { localStorage.setItem('kanade.recentSym', JSON.stringify(this.recent)); } catch (e) { /* 使えない環境 */ }
     if (this.panelOpen) this.renderRecent();
     this.update();
   }
@@ -572,7 +573,7 @@ export class Ribbon {
     const extra = [
       { ja: '新しい楽譜', tab: 'ファイル', run: () => a.dialogs.newScore(), kw: 'new' }, { ja: '開く', tab: 'ファイル', run: () => a.home.show('open'), kw: 'open' },
       { ja: '保存', tab: 'ファイル', run: () => a.saveToFile(), kw: 'save' }, { ja: 'ホーム画面', tab: 'ファイル', run: () => a.home.show('home'), kw: 'home' },
-      { ja: '使い方・ショートカット', tab: 'ヘルプ', run: () => a.dialogs.help(), kw: 'help' },
+      { ja: '使い方・ショートカット', tab: 'ヘルプ', run: () => a.learn.open('find'), kw: 'help ヘルプ' }, { ja: 'はじめてコース（チュートリアル）', tab: '使い方', run: () => a.learn.open('course'), kw: 'tutorial 練習 入門' }, { ja: '新機能', tab: '使い方', run: () => a.home.show('news'), kw: 'new update 更新 アップデート' },
     ];
     // 名前がそのまま始まる > 名前に含む > 説明・分類に含む、の順に並べる（同じなら実行するボタンを記号より先に）
     const score = (name, more, q) => { const n = name.toLowerCase(); return n === q ? 4 : n.startsWith(q) ? 3 : n.includes(q) ? 2 : more.toLowerCase().includes(q) ? 1 : 0; };

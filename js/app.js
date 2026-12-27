@@ -30,6 +30,9 @@ import * as P from './core/perc.js';
 import { Tools } from './ui/tools.js';
 import { Live } from './ui/live.js';
 import { importMidi } from './io/midifile.js';
+import { Guide } from './learn/guide.js';
+import { Learn } from './learn/learn.js';
+import { UpdateNotice } from './ui/notice.js';
 
 const G = SMUFL.glyphs;
 export const DUR_GLYPH = { breve: 'metNoteDoubleWhole', whole: 'metNoteWhole', half: 'metNoteHalfUp', quarter: 'metNoteQuarterUp', eighth: 'metNote8thUp', '16th': 'metNote16thUp', '32nd': 'metNote32ndUp', '64th': 'metNote64thUp' };
@@ -52,6 +55,7 @@ export class App {
     this.speed = prefs.get('speedStart') / 100; // 再生の速さ（リボンの「再生」タブ）
     this.rampLoop = false; // ループのたびに少しずつ速くする（練習用）
     this.loop = null;    // ループ再生の範囲 { m1, m2 }
+    this.sandbox = false;   // チュートリアルの練習用の楽譜（何をしても保存しない）
     this.transient = false; // まだ何も書いていない仮の楽譜（ホーム画面の後ろ）。編集すると保存されるようになる
     this.textEd = null; // 歌詞・コードネームの入力中
     this.history = new History();
@@ -89,6 +93,9 @@ export class App {
     this.synth.useSamples = prefs.get('samples');
     this.synth.volume = prefs.get('volume') / 100;
     this.settings = new Settings(this);
+    this.guide = new Guide(this);
+    this.learn = new Learn(this);
+    this.notice = new UpdateNotice(this);
     prefs.on((ids) => this.applyPrefs(ids));
     this.applyPrefs(['*']);
     this.player.onLoading = () => this.toast('ピアノの音を読み込んでいます…', 2500);
@@ -124,7 +131,9 @@ export class App {
     } catch (e) { console.warn(e); }
     if (!opened) this.newDoc(createScore({ insts: ['piano'], title: '無題', measures: prefs.get('newMeasures') }), { transient: true });
     const launched = 'launchQueue' in window && new URLSearchParams(location.search).has('file');
-    if (!(startLast && opened) && !launched) this.home.show('launch');
+    // 「新しい版に更新」で読み込み直したときは、作業していた楽譜にそのまま戻る
+    const resume = this.notice.takeResume();
+    if (!((startLast || resume) && opened) && !launched) this.home.show('launch');
     await document.fonts.load('20px Bravura').catch(() => {});
     this.view.resetZoom();
     this.relayout();
@@ -164,10 +173,10 @@ export class App {
     this.fileHandle = doc.handle || null; this.fileName = doc.fileName || null; this.fileDirty = !!doc.fileDirty;
     this.history.clear();
     this.resetDocState();
-    try { localStorage.setItem('kanade.last', doc.id); } catch (e) { /* プライベートモード */ }
+    if (!this.sandbox) try { localStorage.setItem('kanade.last', doc.id); } catch (e) { /* プライベートモード */ }
   }
   async save() {
-    if (!this.score || this.transient) return;
+    if (!this.score || this.transient || this.sandbox) return;
     clearTimeout(this.saveTimer);
     const old = await storage.get(this.docId).catch(() => null);
     const doc = { id: this.docId, title: this.score.meta.title || '無題', updated: Date.now(), score: this.score, handle: this.fileHandle, fileName: this.fileName, fileDirty: this.fileDirty, pinned: !!old?.pinned, summary: `${this.score.parts.length}パート・${this.score.measures.length}小節` };
@@ -182,12 +191,14 @@ export class App {
   updateSaveState() {
     const el = document.getElementById('saveState');
     if (!el) return;
+    if (this.sandbox) { el.textContent = '練習用（保存しません）'; el.classList.remove('dirty'); el.title = 'チュートリアルの練習用の楽譜です。終わると、元の楽譜に戻ります'; return; }
     if (this.transient) { el.textContent = ''; return; }
     el.textContent = this.fileName && this.fileDirty ? '● 未保存' : this.saveTimer && this.pendingSave ? '保存中…' : '保存済み';
     el.classList.toggle('dirty', !!(this.fileName && this.fileDirty));
     el.title = this.fileName ? `ファイル：${this.fileName}${this.fileDirty ? '（Ctrl+S でファイルに保存）' : ''}` : 'この端末に自動で保存しています';
   }
   scheduleSave() {
+    if (this.sandbox) return;
     this.transient = false;
     this.pendingSave = true;
     clearTimeout(this.saveTimer); this.saveTimer = setTimeout(() => { this.pendingSave = false; this.save(); }, prefs.get('saveDelay') * 1000);
@@ -204,6 +215,7 @@ export class App {
   // Ctrl+S：PC では .kanade ファイルに上書き保存（初回は保存先を選ぶ）。iPad では端末内に保存。
   // saveAs = 名前を付けて保存（iPad では .kanade ファイルを書き出して「ファイル」アプリなどへ）
   async saveToFile(saveAs = false) {
+    if (this.sandbox) return this.toast('練習用の楽譜なので、保存はしません');
     if (!canPickFiles && !saveAs) { await this.save(); return this.toast('この端末に保存しました'); }
     const blob = new Blob([serializeKanade(this.score)], { type: KANADE_MIME });
     try {
@@ -383,6 +395,7 @@ export class App {
     let r;
     try { r = fn(); } catch (e) { console.error(e); this.toast('エラー：' + e.message); this.score = JSON.parse(before).score; this.relayout(); return; }
     if (r === false) return r;
+    this.lastRangeTap = 0; // 何か直したあとの小節タップは、範囲の続きではなく新しい選択
     this.history.undoStack.push({ json: before, label });
     if (this.history.undoStack.length > this.history.limit) this.history.undoStack.shift();
     this.history.redoStack.length = 0;
@@ -1286,6 +1299,7 @@ export class App {
     else if (st.sel?.kind === 'event') { const f = E.findEvent(this.score, st.sel.id); rg = { m1: f.m, m2: f.m, staves: [[f.p, f.s]] }; }
     if (!rg) return this.toast('コピーする小節を選んでください');
     this.clip = E.copyRange(this.score, rg);
+    this.lastRangeTap = 0; // すぐあとに押した小節は、範囲の続きではなく貼り付け先
     if (cut) this.edit('切り取り', () => E.clearRange(this.score, rg));
     this.toast(`${rg.m2 - rg.m1 + 1}小節を${cut ? '切り取り' : 'コピー'}しました`);
   }
@@ -1443,6 +1457,7 @@ export class App {
 
   // ───────── ファイル ─────────
   async exportXML() {
+    if (this.sandbox) return this.toast('練習用の楽譜なので、書き出しはしません（本番の楽譜では、ここでファイルができます）', 3000);
     const xml = exportMusicXML(this.score);
     const name = this.fileBaseName() + '.musicxml';
     try {
@@ -1453,6 +1468,7 @@ export class App {
   // ファイルを開く：.kanade はそのまま、MusicXML / .mxl は変換して読み込む。
   // handle = PC で選んだファイル（.kanade ならそこへ上書き保存できるように覚えておく）
   async openFile(file, handle = null) {
+    if (this.guide.active) this.guide.leave(); // 練習中に本物のファイルを開いたら、練習は終わり
     try {
       const isKanade = /\.kanade$/i.test(file.name);
       let score;
@@ -1481,6 +1497,7 @@ export class App {
     }
   }
   print() {
+    if (this.sandbox) return this.toast('練習用の楽譜なので、書き出しはしません（本番の楽譜では、ここでファイルができます）', 3000);
     this.state.sel = null;
     this.refreshOverlays();
     // 1段スクロール表示のときは、ページの形に直して印刷する
@@ -1493,6 +1510,7 @@ export class App {
   }
   // ページを画像（PNG / SVG）に書き出す。PNG は 1ページずつ（複数ページなら番号つき）
   async exportImage(kind = 'png') {
+    if (this.sandbox) return this.toast('練習用の楽譜なので、書き出しはしません（本番の楽譜では、ここでファイルができます）', 3000);
     const L = layoutScore(this.score, { measureText: this.measureText, parts: this.viewOpts.part != null ? [this.viewOpts.part] : null, transposed: this.viewOpts.transposed });
     const css = `.paper{fill:#fff}text{stroke:none}.g{font-family:Bravura;font-size:4px}.gs{font-size:3px}.gg{font-size:2.48px}.cue{font-size:2.88px}.t{font-family:"Times New Roman","Hiragino Mincho ProN","Yu Mincho",serif}.title{font-weight:600}.mnum,.tempo-t{font-style:italic}.tempo-t{font-weight:600}polygon.beam,path.tie,path.slur{stroke:none}.hair,.ending,.tline,.fretgrid,.arpb,.strnum{fill:none}.tabn .tabbg{fill:#fff}`;
     const base = this.fileBaseName();
@@ -1559,7 +1577,7 @@ export class App {
     $('btnRec').onclick = () => (this.tools.rec.active ? this.tools.stopRec() : this.tools.hyperscribe());
     $('btnTempo').onclick = () => this.dialogs.tempo();
     $('docTitle').onclick = () => this.dialogs.scoreInfo();
-    $('btnHelp').onclick = () => this.dialogs.help();
+    $('btnHelp').onclick = () => this.learn.open(this.learn.courseLeft === 0 ? 'find' : this.learn.tab);
     $('btnMidi').onclick = () => this.dialogs.midi();
     $('btnFull').onclick = () => this.toggleFullscreen();
     if (navigator.standalone) $('btnFull').hidden = true; // ホーム画面に追加したアプリは、最初から全画面

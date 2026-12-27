@@ -387,6 +387,7 @@ export class Tools {
 
   // ───────── 書き出し ─────────
   async exportMidi() {
+    if (this.app.sandbox) return this.app.toast('練習用の楽譜なので、書き出しはしません（本番の楽譜では、ここでファイルができます）', 3000);
     const a = this.app;
     try {
       const bytes = exportMidi(a.score);
@@ -395,6 +396,7 @@ export class Tools {
     } catch (e) { console.error(e); a.toast('書き出せませんでした：' + e.message, 3500); }
   }
   async exportWav() {
+    if (this.app.sandbox) return this.app.toast('練習用の楽譜なので、書き出しはしません（本番の楽譜では、ここでファイルができます）', 3000);
     const a = this.app;
     if (typeof OfflineAudioContext === 'undefined') return a.toast('このブラウザはオーディオの書き出しに対応していません');
     a.toast('オーディオを作っています…（曲の長さによって数秒〜数十秒）', 60000);
