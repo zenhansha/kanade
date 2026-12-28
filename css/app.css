@@ -124,12 +124,13 @@ svg.page .playing, svg.page .playing * { fill: #e8590c !important; stroke: #e859
 
 /* 重ねて表示するもの（カーソル・ゴースト音符・範囲選択・再生位置） */
 .ov { position: absolute; pointer-events: none; }
-.caret { width: 3px; border-radius: 2px; background: var(--input); box-shadow: 0 0 0 3px var(--input-soft); }
-.caret .lbl { position: absolute; top: -22px; left: -9px; font-family: Bravura; font-size: 20px; color: var(--input); line-height: 1; }
+.ov.caret { width: 3px; border-radius: 2px; background: var(--input); box-shadow: 0 0 0 3px var(--input-soft); }
+.ov.caret .lbl { position: absolute; top: -22px; left: -9px; font-family: Bravura; font-size: 20px; color: var(--input); line-height: 1; }
 .ghost { font-family: Bravura; color: var(--input); opacity: .55; line-height: 0; white-space: nowrap; }
 .ghost .gl { position: absolute; left: 0; top: 0; }
 .ghost .pn { position: absolute; left: 0; font-family: -apple-system, "Hiragino Sans", sans-serif; font-size: 12px; font-weight: 600; background: var(--input); color: #fff; border-radius: 5px; padding: 3px 5px; line-height: 1; opacity: .9; }
 .rangesel { background: rgba(47, 91, 211, .12); border: 1.5px solid var(--accent); border-radius: 3px; }
+.playline:not(.followline) { left: 0; top: 0; will-change: transform; }
 .playline { width: 2px; background: #e8590c; box-shadow: 0 0 8px rgba(232,89,12,.6); }
 .followline { background: #2f7de1; box-shadow: 0 0 10px rgba(47,125,225,.7); transition: left .12s ease-out, top .12s ease-out; }
 svg.page .next, svg.page .next * { fill: #2f7de1 !important; stroke: #2f7de1 !important; }
@@ -415,7 +416,7 @@ body.rb-collapsed .rpanel-wrap { display: none; }
 .rb .ri { display: flex; align-items: center; justify-content: center; height: 26px; }
 .rb.sm .ri { height: 32px; }
 .rb .rl { font-size: 11px; line-height: 1.15; white-space: nowrap; max-width: 92px; overflow: hidden; text-overflow: ellipsis; }
-.caret { display: inline-block; width: 0; height: 0; border: 3.5px solid transparent; border-top: 4.5px solid currentColor; border-bottom: 0; margin-left: 3px; vertical-align: 1px; opacity: .6; }
+i.caret { display: inline-block; width: 0; height: 0; border: 3.5px solid transparent; border-top: 4.5px solid currentColor; border-bottom: 0; margin-left: 3px; vertical-align: 1px; opacity: .6; }
 .rb.big .rl { white-space: normal; max-width: 66px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-align: center; line-height: 1.08; font-size: 10.5px; }
 .rb.big { height: auto; min-height: 52px; }
 .rb .key { position: absolute; top: 2px; right: 4px; font-size: 8.5px; opacity: .45; font-weight: 600; }
@@ -710,12 +711,17 @@ svg.page .lcand text { stroke: none !important; }
 .lfab.left { right: auto; left: 14px; }
 .lfab:hover { opacity: 1; border-color: var(--accent); }
 .lfab.on { background: #2f9e44; border-color: #2f9e44; color: #fff; opacity: 1; }
-@media (min-width: 901px) { body.panel-open .lfab:not(.left), body.panel-open .ptime.right { right: 320px; } }
-/* 再生中の時間 */
-.ptime { position: absolute; left: 14px; bottom: 14px; z-index: 15; height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--line); background: var(--chrome); color: var(--text); opacity: .94; box-shadow: 0 3px 14px rgba(0,0,0,.2); font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+@media (min-width: 901px) { body.panel-open .lfab:not(.left) { right: 320px; } }
+/* 再生中の時間：再生ボタンのとなり。テンポの上に重ねて出す（幅をとっておくので、再生ボタンは動かない） */
+.tclock[hidden] { display: none !important; }
+.tclock { flex: none; min-width: 96px; height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ptime { border: 0; background: none; color: var(--text); padding: 0 4px; height: 24px; line-height: 24px; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; border-radius: 6px; flex: none; }
+.ptime:hover { background: var(--accent-soft); }
 .ptime[hidden] { display: none; }
-.ptime.right { left: auto; right: 20px; }
-@media (max-width: 480px) { .ptime { left: 10px; bottom: 10px; height: 36px; font-size: 16px; } .ptime.right { left: auto; right: 10px; } }
+.tclock.on #btnTempo { height: 16px; min-height: 0; padding: 0 6px; font-size: 11px; color: var(--muted); }
+.tclock.on #btnTempo .note-glyph { font-size: 12px; }
+@media (max-width: 374px) { body.timing #saveState, body.timing #btnSearch { display: none; } }
+@media (max-width: 600px) { .tclock { display: none; } body.timing #btnUndo, body.timing #btnRedo { display: none; } .ptime { width: 74px; padding: 0; height: 36px; font-size: 13px; letter-spacing: -.2px; text-align: center; } }
 @media (max-width: 480px) { .lfab { width: 50px; height: 50px; right: 10px; bottom: 10px; } .lfab.left { left: 10px; } }
 /* 項目の多いメニュー：広い画面では2列 */
 .menu.wide { min-width: 0; }
@@ -751,3 +757,61 @@ svg.page .lcand text { stroke: none !important; }
 /* 音楽記号の文字は、見えない箱が上下にとても長い。そのままだと、上のボタンを押したつもりで、1つ下の段の記号が押されてしまう
    → 絵や文字そのものは押す相手にしないで、ボタンの四角だけを当たりにする */
 button .mg, button .gsvg, button .mt, button svg, button i, button small, button kbd, .tiles button > *, .rpanel button > *, .pk-bar button > * { pointer-events: none; }
+
+/* ───────── クラシックリボン（3段）。--kh = 1段の高さ ───────── */
+.rb-opt { flex: none; align-self: flex-end; width: 26px; height: 26px; margin: 0 2px 2px 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.rb-opt:hover { background: var(--accent-soft); color: var(--text); }
+.rb-opt svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+:root { --kh: 34px; --kc: 42px; }
+body.rb-classic .rpanel { overflow: hidden; padding: 5px 2px 2px 4px; min-height: 0; }
+.rg.kg, .rgpop .kg { align-items: stretch; padding: 0 5px; }
+.rgpop .kg { display: flex; flex-direction: column; }
+.kg-b { display: flex; align-items: stretch; justify-content: center; gap: 2px; height: calc(var(--kh) * 3); }
+.kg .rg-l { text-align: center; padding: 4px 0 2px; }
+.rb.k-big { flex-direction: column; justify-content: flex-start; align-items: center; gap: 3px; width: auto; min-width: 58px; max-width: 80px; height: 100%; padding: 7px 5px 2px; }
+.rb.k-big .ri { height: 38px; flex: none; }
+.rb.k-big .lsvg { width: 31px; height: 31px; stroke-width: 1.6; }
+.rb.k-big .gsvg { height: 34px; max-width: 42px; }
+.rb.k-big .ticon { font-size: 21px; }
+.rb.k-big .ticon.small { font-size: 16px; }
+.rb.k-big .rl { font-size: 12px; line-height: 1.22; white-space: normal; max-width: none; overflow: visible; text-align: center; display: block; word-break: keep-all; overflow-wrap: anywhere; }
+.rb.k-big .caret { display: block; margin: 3px auto 0; }
+.k-st { display: flex; flex-direction: column; justify-content: center; }
+.rb.k-row { flex: 1 1 0; min-height: 0; max-height: 42px; flex-direction: row; justify-content: flex-start; gap: 6px; padding: 0 8px 0 5px; border-radius: 6px; }
+.rb.k-row .ri { width: 24px; height: 24px; flex: none; }
+.rb.k-row .lsvg { width: 20px; height: 20px; }
+.rb.k-row .gsvg { height: 22px; max-width: 24px; }
+.rb.k-row .ticon { font-size: 13px; } .rb.k-row .ticon.small { font-size: 10.5px; }
+.rb.k-row .rl { font-size: 12.5px; line-height: 1.2; max-width: none; overflow: visible; }
+.k-gr { display: grid; grid-template-columns: repeat(var(--c), var(--kc)); grid-auto-rows: 1fr; gap: 3px; }
+.rb.k-grid { width: 100%; height: 100%; min-height: 0; background: var(--chrome-2); box-shadow: 0 1px 0 var(--line); }
+.rb.k-grid.on { background: var(--accent); } .rb.k-grid.on.input { background: var(--input); }
+.rb.k-grid .ri { height: 34px; } .rb.k-grid .gsvg { height: 30px; max-width: 32px; }
+.rb .dotg .gsvg:last-child { height: 6px !important; }
+.rb.k-row[data-cmd="enh"] .ticon { font-size: 9px; letter-spacing: -1px; }
+.rb.k-grid.drop::after { content: ''; position: absolute; right: 4px; bottom: 4px; border: 3px solid transparent; border-top: 4px solid currentColor; border-bottom: 0; opacity: .5; }
+.kg .mode-switch { height: 100%; padding: 3px; }
+.kg .mode-switch button { flex-direction: column; justify-content: center; gap: 7px; height: 100%; min-width: 58px; padding: 0 6px; font-size: 13px; }
+.kg .mode-switch button svg { width: 28px; height: 28px; }
+.kg .voices { display: grid; grid-template-columns: repeat(2, 38px); grid-auto-rows: 1fr; gap: 3px; }
+.kg .voices .rb.sm { width: 100%; height: 100%; }
+.kg .speed { justify-content: center; gap: 6px; padding: 0 8px; font-size: 12px; } .kg .speed input { width: 96px; margin: 0; }
+.rg.kg.shut { padding: 0 1px; }
+.rb.k-shut { height: calc(var(--kh) * 3 + 18px); min-width: 54px; max-width: 58px; padding: 9px 1px 2px; } .rb.k-shut .rl { font-size: 11.5px; }
+.rb.k-shut .ri { width: 44px; height: 40px; border: 1px solid var(--line); border-radius: 8px; background: var(--chrome-2); }
+.rb.k-shut .lsvg { width: 26px; height: 26px; } .rb.k-shut .gsvg { height: 28px; max-width: 30px; }
+/* スマホ：まとめても入りきらないときは2段に */
+.rpanel.two { flex-wrap: wrap; row-gap: 2px; }
+.rpanel.two .rg { border-right: 0; }
+.rpanel.two .rb.k-shut { height: 66px; min-width: 58px; max-width: 74px; padding: 3px 2px 0; gap: 2px; }
+.rpanel.two .rb.k-shut .ri { height: 32px; width: 40px; } .rpanel.two .rb.k-shut .rl { font-size: 11px; } .rpanel.two .rb.k-shut .caret { margin-top: 1px; }
+.rpanel.two .kg-b { height: 50px; } .rpanel.two .kg .mode-switch button { gap: 2px; font-size: 12px; min-width: 50px; } .rpanel.two .kg .mode-switch button svg { width: 20px; height: 20px; }
+.menu.rgpop { min-width: 0; padding: 10px 8px 6px; max-width: calc(100vw - 16px); }
+@media (hover: hover) and (pointer: fine) {
+  :root { --kh: 27px; --kc: 34px; }
+  .rb.k-big { min-width: 50px; padding-top: 4px; } .rb.k-big .ri { height: 32px; } .rb.k-big .lsvg { width: 27px; height: 27px; } .rb.k-big .gsvg { height: 29px; } .rb.k-big .rl { font-size: 11.5px; line-height: 1.18; } .rb.k-big .caret { margin-top: 2px; }
+  .rb.k-row { max-height: 34px; } .rb.k-row .rl { font-size: 12px; } .rb.k-row .ri { width: 21px; height: 21px; } .rb.k-row .gsvg { height: 19px; } .rb.k-row .lsvg { width: 18px; height: 18px; }
+  .rb.k-grid .ri { height: 28px; } .rb.k-grid .gsvg { height: 25px; }
+  .kg .mode-switch button { min-width: 52px; } .kg .voices { grid-template-columns: repeat(2, 30px); }
+  .rb.k-shut .ri { height: 34px; width: 40px; }
+}

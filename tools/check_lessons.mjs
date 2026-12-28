@@ -1,9 +1,10 @@
 // レッスンを、見本の動きで最後まで通して確かめる（書きまちがい・アプリの変更で動かなくなった手順を見つける）
-//   node tools/check_lessons.mjs [レッスンid …] [--w=1080 --h=676] [--speed=8]
+//   node tools/check_lessons.mjs [レッスンid …] [--w=1080 --h=676] [--speed=8] [--pref=ribbonStyle:classic]
 import { serve, open, lessonIds, args } from './lib_browser.mjs';
 
 const { ids, opt } = args(), list = await lessonIds(ids), sv = await serve();
 const { p, errs, close } = await open(sv.url, { w: +(opt.w || 1080), h: +(opt.h || 676) });
+if (opt.pref) await p.evaluate(([k, v]) => window.kanade.prefs.set(k, v), opt.pref.split(':'));
 let bad = 0;
 for (const id of list) {
   const r = await p.evaluate(async (id, speed) => {

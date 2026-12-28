@@ -115,7 +115,12 @@ export class App {
     this.player.onTick = (pos, sec) => {
       this.playPos = pos;
       this.showPlayTime(sec);
-      if (prefs.get('playLine')) this.view.showPlayLine(pos.m, pos.t); else this.view.hideOverlay('play');
+      const od = this.player.perf.order, lp = this.player.opts.loop;
+      if (prefs.get('playLine')) this.view.showPlayLine(pos.m, pos.t, od[pos.i - 1] === pos.m - 1, od[pos.i + 1] === pos.m + 1 && lp?.m2 !== pos.m); else this.view.hideOverlay('play');
+      // 画面を送るかどうかは、ときどき見れば足りる（毎コマ調べると、画面の配置の計算が重なって線がカクつく）
+      const now = performance.now();
+      if (pos.m === this.followM && now - this.followAt < 120) return;
+      this.followM = pos.m; this.followAt = now;
       const mode = this.followPlay ? prefs.get('follow') : 'off';
       const pause = prefs.get('followPause') * 1000;
       if (mode !== 'off' && !(pause && performance.now() - (this.userScrollAt || 0) < pause)) this.view.followPlayback(pos.m, pos.t, mode);
@@ -152,7 +157,7 @@ export class App {
     this.view.resetZoom();
     this.relayout();
     this.updateViewButton();
-    window.addEventListener('resize', () => { this.view.onResize(); this.afterZoom(); });
+    window.addEventListener('resize', () => { this.timeOn = null; this.view.onResize(); this.afterZoom(); });
     this.bindDesktop();
     const warm = () => { this.synth.ensure(); (this.score?.parts || []).forEach(p => this.synth.loadSamples((INST[p.inst] || {}).sf)); };
     window.addEventListener('pointerdown', warm, { once: true, capture: true });
@@ -1451,25 +1456,27 @@ export class App {
     await this.player.start(this.score, from, { click: !!pb.click, countIn: pb.click ? pb.countIn || 0 : 0, loop: this.loop || null, tempoScale: this.speed || 1, onLoop });
     this.updateUI();
   }
-  // 再生中の時間（楽譜のすみ。投げ縄のボタンと反対側）。sec = 曲の頭からの秒。null なら消す
+  // 再生中の時間（再生ボタンのとなり。テンポの上に出るので、再生ボタンは動かない）。sec = 曲の頭からの秒。null なら消す
   showPlayTime(sec) {
-    const mode = prefs.get('playTime');
-    let el = this.timeEl;
-    if (sec == null || mode === 'off') { if (el) el.hidden = true; return; }
-    if (!el) {
-      el = this.timeEl = document.createElement('button');
-      el.className = 'ptime';
-      el.id = 'playTime';
-      el.addEventListener('click', () => prefs.set('playTime', prefs.get('playTime') === 'left' ? 'both' : 'left'));
-      document.getElementById('work').appendChild(el);
+    const mode = prefs.get('playTime'), el = this.timeEl || (this.timeEl = document.getElementById('playTime'));
+    const on = sec != null && mode !== 'off';
+    if (on !== this.timeOn) {
+      this.timeOn = on;
+      el.hidden = !on;
+      document.getElementById('tclock').classList.toggle('on', on);
+      document.body.classList.toggle('timing', on); // スマホでは、取り消し・やり直しの場所を使う
+      if (on) {
+        // スマホは再生ボタンのすぐ左、ほかはすぐ右
+        const phone = matchMedia('(max-width: 600px)').matches, host = document.getElementById('tclock');
+        this.timePhone = phone;
+        if (phone) document.getElementById('btnPlay').before(el); else host.prepend(el);
+      }
     }
-    const total = this.player.perf?.total ?? 0, t = timeText(mode, sec, total);
-    if (el.hidden || el.textContent !== t) {
-      el.textContent = t;
-      el.title = mode === 'left' ? '残り時間（押すと経過時間）' : '経過時間（押すと残り時間）';
-      el.classList.toggle('right', prefs.get('lassoBtn') === 'left');
-      el.hidden = false;
-    }
+    if (!on) return;
+    const total = this.player.perf?.total ?? 0;
+    let t = timeText(mode, sec, total);
+    if (this.timePhone && t.length > 11) t = timeText('now', sec, total);
+    if (el.textContent !== t) { el.textContent = t; el.title = mode === 'left' ? '残り時間（押すと経過時間）' : '経過時間（押すと残り時間）'; }
   }
   setSpeed(v) {
     this.speed = v;
@@ -1561,10 +1568,11 @@ export class App {
     if (has('colorVoices')) { this.state.colorVoices = prefs.get('colorVoices'); b.classList.toggle('color-voices', this.state.colorVoices); }
     if (has('hover') && !prefs.get('hover')) this.view?.hover(null);
     if (has('lassoBtn')) this.lasso?.fab();
+    if (!all && has('lassoBtn', 'ribbonStyle')) this.ribbon?.restyle();
     if (has('samples')) this.synth.useSamples = prefs.get('samples');
     if (has('volume')) this.synth.setVolume?.(prefs.get('volume') / 100);
     if (has('reverb') && !all && this.synth.reverb !== prefs.get('reverb')) this.synth.setReverb(prefs.get('reverb'));
-    if (has('qat', 'qatPos', 'qatLabels', 'tbSearch', 'tbUndo', 'tbPlay', 'tbTempo', 'tbMidi', 'tbFull', 'tbHelp', 'tbPrefs')) this.ribbon?.renderQat();
+    if (has('qat', 'qatPos', 'qatLabels', 'tbSearch', 'tbUndo', 'tbPlay', 'tbTempo', 'playTime', 'tbMidi', 'tbFull', 'tbHelp', 'tbPrefs')) this.ribbon?.renderQat();
     if (all) return; // ここから下は楽譜を開いたあと（設定を変えたとき）だけ
     if (has('theme') && this.theme !== prefs.get('theme')) { this.theme = prefs.get('theme'); this.applyTheme(); }
     if (has('arrange') && this.viewOpts.arrange !== prefs.get('arrange')) this.setArrange(prefs.get('arrange'));
@@ -1690,6 +1698,7 @@ export class App {
     $('btnPrefs').onclick = () => this.settings.open();
     $('btnRedo').onclick = () => this.redo();
     $('btnPlay').onclick = () => this.togglePlay();
+    $('playTime').onclick = () => prefs.set('playTime', prefs.get('playTime') === 'left' ? 'both' : 'left');
     $('btnRewind').onclick = () => this.rewind();
     $('btnZoomIn').onclick = () => this.view.setZoom(this.view.zoom * 1.15);
     $('btnZoomOut').onclick = () => this.view.setZoom(this.view.zoom / 1.15);

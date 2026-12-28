@@ -6,7 +6,10 @@ import { exportMusicXML, importMusicXML } from '../js/io/musicxml.js';
 import { layoutScore } from '../js/engrave/layout.js';
 import { serializeKanade, parseKanade } from '../js/io/kanade.js';
 import * as K from '../js/core/marks.js';
-import { buildPerformance, clock, timeText } from '../js/audio/player.js';
+import { buildPerformance, clock, timeText, Player } from '../js/audio/player.js';
+import { ScoreView } from '../js/ui/view.js';
+import { buildTabs } from '../js/ui/ribbon.js';
+import { CLASSIC, classicIds } from '../js/ui/classicribbon.js';
 import * as S from '../js/core/stream.js';
 import * as MA from '../js/core/massedit.js';
 import * as PC from '../js/core/perc.js';
@@ -1508,6 +1511,61 @@ test('のばす楽器：録音より長い音は、つなぎ目の分からな�
   if (step > 0.1 * 2 * Math.PI * 441.7 / R * 1.1) throw new Error('段差がある：' + step);
   if (lo < 0.066 || hi > 0.076) throw new Error('大きさが変わる：' + lo + '〜' + hi);
   eq(makeLoop([d.slice(0, R)], R), null); // 短い録音はくり返さない
+});
+
+test('再生の線：音の時計が飛び飛びでも、なめらかに進む。大きくずれたらすぐ合わせる', () => {
+  // iPad のように、音の時計が 46 ミリ秒ごとにまとめて進むとき（画面は 60 コマ）
+  const pl = { eye: null }, go = (sec, ts) => Player.prototype.smooth.call(pl, sec, ts), q = 0.0464;
+  let last = null, lo = 9, hi = 0, off = 0;
+  for (let i = 0; i < 600; i++) {
+    const ts = i * 1000 / 60, real = ts / 1000, x = go(Math.floor(real / q) * q, ts);
+    if (i > 60) { lo = Math.min(lo, x - last); hi = Math.max(hi, x - last); off = Math.max(off, Math.abs(x - real)); }
+    last = x;
+  }
+  if (lo < 0.014 || hi > 0.0195) throw new Error(`1コマの進みがそろわない：${lo}〜${hi}`);
+  if (off > 0.05) throw new Error('音からずれる：' + off);
+  eq(go(20, 10016), 20, '飛んだ所へすぐ合わせる');
+  // 止まっていたあと（画面を切り替えて戻ったなど）
+  eq(go(25, 15000), 25);
+});
+
+test('再生の線：音符の所をちょうど通り、小節線で飛ばない。くり返しで飛ぶ所はつなげない', () => {
+  const sc = createScore({ insts: ['flute'], measures: 4 });
+  // 1小節目は ♩♪♪𝅗𝅥、2小節目は ♬ が並ぶ（音符の間隔が大きく変わる所）
+  let at = { p: 0, s: 0, m: 0, v: 0, t: 0 };
+  for (const type of ['quarter', 'eighth', 'eighth', 'half', ...Array(8).fill('16th'), 'half', 'whole']) at = E.enterNote(sc, at, { type, dots: 0, pitches: [C4] }).next;
+  const L = layoutScore(sc, {}), vw = { L }, X = (m, t, b, f) => ScoreView.prototype.playX.call(vw, m, t, b, f);
+  const M = L.measures.map((q, m) => ({ q, m })).filter(({ q, m }) => L.measures[m + 1]?.sys === q.sys);
+  if (!M.length || L.measures[1].ons.length < 9) throw new Error('見本の楽譜が思ったとおりでない');
+  for (const { q, m } of M) {
+    for (const o of q.ons) if (o.t < q.len && Math.abs(X(m, o.t, m > 0, true) - o.x) > 1e-6) throw new Error(`第${m + 1}小節の音符からずれる`);
+    const gap = X(m + 1, 0, true, m + 2 < 4) - X(m, q.len - 1, m > 0, true);
+    if (gap < 0 || gap > 0.2) throw new Error('小節線で飛ぶ：' + gap);
+    let p = -1; for (let t = 0; t < q.len; t += 40) { const x = X(m, t, m > 0, true); if (x < p) throw new Error('戻る'); p = x; }
+    if (X(m, q.len, m > 0, false) > q.x1) throw new Error('続きを弾かないのに、小節の外へ出る');
+  }
+  // パート譜の長い休み（4小節を1つにまとめた所）は、行ったり来たりしないで1回で通る
+  const s2 = createScore({ insts: ['flute'], measures: 6 });
+  for (const m of [0, 5]) E.enterNote(s2, { p: 0, s: 0, m, v: 0, t: 0 }, { type: 'whole', dots: 0, pitches: [C4] });
+  vw.L = layoutScore(s2, { parts: [0] });
+  if (vw.L.measures[2].grp?.count !== 4) throw new Error('見本が、まとめた休みになっていない');
+  let x0 = -1;
+  for (let m = 0; m < 6; m++) for (let t = 0; t < 4 * TPQ; t += TPQ / 4) {
+    const x = X(m, t, m > 0, m < 5);
+    if (vw.L.measures[m].sys === vw.L.measures[0].sys && x0 >= 0 && (x <= x0 || x - x0 > 3)) throw new Error(`長い休み：第${m + 1}小節で ${x0} → ${x}`);
+    x0 = x;
+  }
+});
+
+test('クラシックリボン：シンプルにあるボタンが、全部どこかに入っている（2重もない）', () => {
+  const app = { state: { dur: {} }, score: { settings: {} }, viewOpts: {}, prefs: { get: () => '' } };
+  for (const tb of buildTabs(app)) {
+    const ids = classicIds(tb.id), all = tb.groups.flatMap(g => g.items);
+    eq(ids.length, new Set(ids).size, tb.id + '：同じボタンが2つ');
+    eq(all.filter(i => !i.hid && !ids.includes(i.id)).map(i => i.id), [], tb.id + '：入れ忘れ');
+    eq(ids.filter(id => !all.some(i => i.id === id)), [], tb.id + '：シンプルにないボタン');
+    for (const g of CLASSIC[tb.id]) if (g.icon !== 'voices' && !all.some(i => i.id === g.icon)) throw new Error(`${tb.id}「${g.ja}」の絵 ${g.icon} がない`);
+  }
 });
 
 for (const [name, fn] of tests) {

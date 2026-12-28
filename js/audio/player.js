@@ -492,7 +492,8 @@ export class Player {
     this.pump();
     // ループ再生：opts.loop = { m1, m2 }（その範囲の終わりまで来たら頭に戻る）
     const loopEnd = opts.loop ? perf.secOfMeasure(opts.loop.m2 + 1) : null;
-    const frame = () => {
+    this.eye = null;
+    const frame = (ts) => {
       if (!this.playing) return;
       const pos = this.position();
       if (loopEnd != null && pos >= loopEnd - 0.01) {
@@ -503,13 +504,24 @@ export class Player {
       if (pos > perf.total + 0.3 && !opts.keepGoing) { this.stop(); return; }
       // 線は「スピーカーから音が出ている所」に合わせる：音の出口までの遅れ（outputLatency）と、設定のずれの分だけ戻す
       const ctx = this.synth.ctx;
-      const shown = pos - (ctx?.outputLatency || 0) - this.visualDelay;
+      const shown = this.smooth(pos - (ctx?.outputLatency || 0) - this.visualDelay, ts);
       if (this.onTick && shown >= fromSec) this.onTick(perf.secToPos(Math.min(shown, perf.total - 1e-6)), pos);
       this.raf = requestAnimationFrame(frame);
     };
     this.raf = requestAnimationFrame(frame);
   }
 
+  // 線を動かすための時計。音の時計（currentTime）は、iPad などでは 20〜50 ミリ秒ごとにまとめて進むので、
+  // そのまま使うと線がカクカクする。画面のコマの時刻で進めて、音の時計とのずれは少しずつ直す
+  smooth(target, ts) {
+    const e = this.eye;
+    if (!e || !(ts > e.ts) || ts - e.ts > 300) { this.eye = { ts, t0: e?.t0 ?? ts, p: target }; return target; }
+    const dt = (ts - e.ts) / 1000, p = e.p + dt, err = target - p;
+    e.ts = ts;
+    // 大きくずれたとき（読み込みで止まったなど）は、すぐ合わせる
+    e.p = Math.abs(err) > 0.15 ? target : Math.max(e.p, p + err * (1 - Math.exp(-dt / (ts - e.t0 < 1000 ? 0.25 : 0.8))));
+    return e.p;
+  }
   position() { return this.synth.now - this.t0 + this.fromSec; }
 
   pump() {

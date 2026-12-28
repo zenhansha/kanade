@@ -1,5 +1,6 @@
 // 「やりたいことから探す」のレッスン。はじめてコースに入れないもの全部（くわしい機能まで）
 import { S, D, ev, count, dirs, spans, every, selNote, inputAt } from './steps.js';
+const fabOn = (a) => { if (a.prefs.get('lassoBtn') === 'off') a.prefs.set('lassoBtn', 'right'); }; // 投げ縄の丸いボタンを消している人にも、練習の間だけ出す
 import { cloudDemo } from './course.js';
 
 const N = (m, i, k, s, p) => ({ note: [m, i, k ?? null, s, p] });
@@ -78,10 +79,10 @@ export const MORE_LESSONS = [
       S.cmd('extend', '「範囲」を{tap}します', '', (a) => a.state.extend), { t: '終わりの音符を{tap}します', m: '{touch:|<kbd>Shift</kbd> を押しながらクリックでも選べます。}', at: N(4, 2), done: (a) => !!a.state.sel?.to }, S.cmd('selAll', '「すべて選択」で、曲全体', '{key:selectAll}', (a) => a.state.sel?.kind === 'range' && a.state.sel.m2 === a.score.measures.length - 1)] },
   { id: 'two-finger', ch: 'select', title: '2本指で、範囲をいっぺんに選ぶ', desc: 'iPad では、2本の指で同時にトンと押すと、そのあいだが選ばれます。', kw: '2本指 同時 2点 タップ iPad 範囲 指', score: 'melody', done: '小節の空いた所を押すと小節の範囲、音符の玉を押すと音符から音符までになります。',
     steps: [{ t: '2つの印を、2本の指で同時にトンと押します', m: 'マウスのときは、1つ目の小節からドラッグしてください。', at: { meas: [0] }, to: { meas: [2] }, act: { two: [{ meas: [0] }, { meas: [2] }] }, done: D.meas(0, 2) }, S.end('1小節目から3小節目までが選ばれました', '2本の指を動かすと、いつもどおり画面の移動と拡大になります。')] },
-  { id: 'lasso', ch: 'select', title: '投げ縄で囲んで選ぶ', desc: 'ぐるっと囲むと、中にある音符・記号・小節を全部まとめて選べます。', kw: '投げ縄 なげなわ 囲む まとめて ラッソ 選択', score: 'marked', done: '音符も、強弱も、歌詞も、小節も、囲めば何でも選べます。',
-    steps: [S.cmd('lasso', 'いちばん左の「投げ縄」を{tap}します', '「選択」「投げ縄」「入力」のどれか1つに切り替わります。{key:lasso}', (a) => a.lasso.on), { t: '選びたいものを、ぐるっと囲みます', m: 'なぞっている間、選ばれるものに色が付きます。1周して離してください。', at: N(0, 0), to: N(0, 1), act: { lasso: [N(0, 0), N(0, 1)] }, done: D.lasso },
-      S.info('できることが、上に並びました', '移動・複製・切り取り・コピー・消す。「足す」を押すと、続けて別の所も囲めます。「詳細」には、できることが全部入っています。', '.lbar'), S.btn('消す', 'ためしに「消す」を{tap}します', '囲んだ音符が休符になります。', D.changed), S.cmd('mode:select', '終わったら、「選択」に戻します', '', (a) => !a.lasso.on)] },
-  { id: 'lasso-quick', ch: 'select', title: '投げ縄に、すぐ切り替える', desc: '楽譜のすみの丸いボタンなら、どのタブを開いていても1回で切り替わります。切り替えずに、その場で1回だけ囲むこともできます。', kw: '投げ縄 切り替え すぐ 簡単 ボタン 右下 長押し なぞる Alt ショートカット', score: 'melody', opt: { notes: 'C4q C4q G4h A4q A4q G4h' }, tab: 'marks', done: '丸いボタンは、環境設定の「入力と操作」で左下に移したり、消したりできます。',
+  { id: 'lasso', ch: 'select', title: '投げ縄で囲んで選ぶ', desc: 'ぐるっと囲むと、中にある音符・記号・小節を全部まとめて選べます。', kw: '投げ縄 なげなわ 囲む まとめて ラッソ 選択', score: 'marked', setup: fabOn, done: '音符も、強弱も、歌詞も、小節も、囲めば何でも選べます。',
+    steps: [{ t: '楽譜のすみの、丸い「投げ縄」を{tap}します', m: '緑色になったら投げ縄です。どのタブを開いていても押せます。{key:lasso}', at: '#lassoFab', done: (a) => a.lasso.on }, { t: '選びたいものを、ぐるっと囲みます', m: 'なぞっている間、選ばれるものに色が付きます。1周して離してください。', at: N(0, 0), to: N(0, 1), act: { lasso: [N(0, 0), N(0, 1)] }, done: D.lasso },
+      S.info('できることが、上に並びました', '移動・複製・切り取り・コピー・消す。「足す」を押すと、続けて別の所も囲めます。「詳細」には、できることが全部入っています。', '.lbar'), S.btn('消す', 'ためしに「消す」を{tap}します', '囲んだ音符が休符になります。', D.changed), { t: '終わったら、もう一度{tap}して、ふつうの選択に戻します', m: '', at: '#lassoFab', done: (a) => !a.lasso.on }] },
+  { id: 'lasso-quick', ch: 'select', title: '投げ縄に、すぐ切り替える', desc: '楽譜のすみの丸いボタンなら、どのタブを開いていても1回で切り替わります。切り替えずに、その場で1回だけ囲むこともできます。', kw: '投げ縄 切り替え すぐ 簡単 ボタン 右下 長押し なぞる Alt ショートカット', score: 'melody', opt: { notes: 'C4q C4q G4h A4q A4q G4h' }, tab: 'marks', setup: fabOn, done: '丸いボタンは、環境設定の「入力と操作」で左下に移したり、消したりできます。',
     steps: [{ t: '楽譜のすみの、丸い「投げ縄」を{tap}します', m: '緑色になったら投げ縄です。{key:lasso}', at: '#lassoFab', done: (a) => a.lasso.on }, { t: '音符を囲みます', m: '', at: N(0, 0), to: N(0, 1), act: { lasso: [N(0, 0), N(0, 1)] }, done: D.lasso },
       { t: 'もう一度{tap}すると、ふつうの選択に戻ります', m: '', at: '#lassoFab', done: (a) => !a.lasso.on },
       { t: '切り替えなくても、{touch:長押しして、指を離さずにそのままなぞると|<kbd>Alt</kbd> を押しながらドラッグすると}囲めます', m: '{touch:長押しのメニューが出ても大丈夫。なぞり始めると消えます。|1回だけ囲みたいときに便利です。}', at: N(1, 0), to: N(1, 1), act: { lasso: [N(1, 0), N(1, 1)], quick: true }, prep: (a) => { a.state.sel = null; a.refreshOverlays(); a.updateUI(); }, done: (a) => D.lasso(a) && !a.lasso.on && a.selLoc()?.m === 1 }] },
@@ -157,7 +158,7 @@ export const MORE_LESSONS = [
   { id: 'measure-repeat', ch: 'measure', title: '「前の小節と同じ」の記号を使う', desc: '同じ小節が続くとき、％ のような記号で短く書きます。', kw: '小節の繰り返し パーセント 同じ シミレ 省略', score: 'melody', opt: { notes: 'C4e E4e G4e E4e C4h' }, tab: 'measure', done: '再生では、前の小節と同じ音が鳴ります。',
     steps: [S.meas(1, '前と同じにしたい小節を選びます', ''), S.cmd('sym:rep:mrep', '「小節の繰り返し」を{tap}します', '', D.changed)] },
   { id: 'goto', ch: 'measure', title: '◯小節目へ飛ぶ', desc: '長い曲で、見たい小節にすぐ移ります。', kw: '移動 ジャンプ 小節番号 飛ぶ 探す', score: 'long', tab: 'measure', done: '',
-    steps: [S.cmd('goto', '「小節へ移動」を{tap}します', '{key:goto}', () => !!document.querySelector('.dialog, .menu')), S.type('#askIn', '12', '小節の番号を打ちます', '', (v) => +v > 0), S.btn('OK', '「OK」で、その小節へ移ります', '', D.noDlg)] },
+    steps: [S.cmd('goto', '「小節へ移動」を{tap}します', '{key:goto}', () => !!document.querySelector('.dialog, .menu:not(.rgpop)')), S.type('#askIn', '12', '小節の番号を打ちます', '', (v) => +v > 0), S.btn('OK', '「OK」で、その小節へ移ります', '', D.noDlg)] },
 
   // ───────── 再生 ─────────
   { id: 'loop', ch: 'play', title: '同じ所をくり返し聞く（ループ）', desc: '選んだ小節だけを、何回もくり返します。だんだん速くもできます。', kw: 'ループ くり返し 練習 リピート 同じ所 だんだん速く', score: 'melody', tab: 'play', done: '「だんだん速く」をオンにすると、くり返すたびに5%ずつ速くなります。',
@@ -254,6 +255,12 @@ export const MORE_LESSONS = [
     steps: [{ t: '上のバーの虫めがねを{tap}します', m: '{key:search}', at: '#btnSearch', done: () => !!document.querySelector('#ckIn') }, { t: 'やりたいことを打ちます', m: '「移調」「改ページ」「フェルマータ」など、操作も記号も探せます。', at: '#ckIn', act: { type: ['#ckIn', 'アクセント'] }, done: () => (document.querySelector('#ckIn')?.value || '').length >= 2 }, { t: '出てきたものを{tap}すると、実行されます', m: '', at: '.cmdk .ck-list button', done: () => !document.querySelector('#ckIn') }] },
   { id: 'qat', ch: 'prefs', title: 'よく使うボタンを、上のバーに置く', desc: '好きなボタンを、いつも見える所に並べられます（クイックアクセスツールバー）。', kw: 'クイックアクセス ツールバー ボタン よく使う 追加 カスタマイズ', score: 'melody', done: '外すときは、並べたボタンを{hold}します。',
     steps: [{ t: '置きたいボタンを{hold}します', m: 'リボンのボタンでも、記号でもできます。', at: 'cmd:tuplet', act: { hold: 'cmd:tuplet' }, done: D.menu }, S.menu('クイックアクセスツールバーに追加', '「クイックアクセスツールバーに追加」を選びます', '', (a) => a.prefs.get('qat').includes('tuplet')), S.info('上のバーに並びました', 'どのタブを開いていても、すぐに押せます。', '#topbar [data-qat="tuplet"]')] },
+  { id: 'ribbon-style', ch: 'prefs', since: '20.3.0', title: 'リボンを、Word や Excel と同じ形にする（クラシック）', desc: '名前つきのボタンが3段に並んで、横にすべらせなくても全部に手が届きます。いつでも元の形に戻せます。', kw: 'リボン クラシック 3段 Word Excel Office ワード エクセル 横長 スクロール 名前 大きい ボタン 切り替え 形 シンプル', score: 'melody', setup: (a) => { a.prefs.set('ribbonStyle', 'simple'); selNote(0, 0)(a); }, done: '環境設定の「表示」でも切り替えられます。',
+    steps: [{ t: 'リボンの右のはしの「⌄」を{tap}します', m: '', at: '#rbOpt', done: D.menu }, S.menu('クラシック', '「クラシック」を選びます', '', (a) => a.ribbon.classic),
+      S.info('ボタンが、名前つきで3段に並びました', 'よく使うものは大きく、音符や記号は絵で並んでいます。', '#rbPanel'),
+      S.cmd('x', 'ほかのタブも、同じ形になります', '「再生」を開いてみます。', D.tab('play'), { at: 'tab:play' }),
+      S.info('入りきらないときは、1つのボタンにまとまります', '▼ の付いたまとまりを押すと、中身がすぐ下に出ます。だから、画面がせまくても横にすべらせなくて大丈夫です。', '#rbPanel'),
+      { t: '元に戻すときも、同じ「⌄」からです', m: '「シンプル」を選ぶと、1段の形に戻ります。', at: '#rbOpt', done: D.menu }, S.menu('シンプル', '「シンプル」を選びます', 'この練習で変えた形は、終わると元に戻ります。使いたいときは、自分の画面でも同じように選んでください。', (a) => !a.ribbon.classic)] },
   { id: 'shortcuts', ch: 'prefs', title: 'ショートカットキーを変える', desc: '自分の使いやすいキーに、付け替えられます。', kw: 'ショートカット キー 変更 割り当て キーボード カスタマイズ', score: 'melody', done: 'ほかの操作で使っているキーを選んだときは、付け替えるか聞かれます。',
     steps: [{ t: '上のバーの歯車を{tap}します', m: '{key:prefs}', at: '#btnPrefs', done: (a) => a.home.visible && a.home.page === 'options' }, { t: '「ショートカットキー」を選びます', m: '', at: '#home [data-pfsec="keys"]', done: (a) => a.settings.sec === 'keys' }, { t: '変えたい操作を探します', m: '', at: '#pfKeyQ', act: { type: ['#pfKeyQ', '鍵盤'] }, done: D.val('#pfKeyQ', (v) => v.length > 0) }, S.info('「＋キー」を押してから、使いたいキーを押します', '1つの操作に、いくつでも付けられます。×で外せます。', '#home [data-kadd]')] },
   { id: 'settings', ch: 'prefs', title: '環境設定でできること', desc: '表示・音・入力のしかたなど、約60個を変えられます。', kw: '環境設定 設定 オプション 変える カスタマイズ 歯車', score: 'melody', done: '設定はファイルに書き出して、別の iPad や PC に持っていけます。',

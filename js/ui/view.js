@@ -420,18 +420,54 @@ export class ScoreView {
     for (const k in this.ov) if (k.startsWith('rng') && +k.slice(3) >= n) this.ov[k].hidden = true;
   }
 
-  showPlayLine(m, t) {
+  // back / fwd：前後の小節を続けて弾くか（くり返しなどで別の所へ飛ぶときは false）
+  showPlayLine(m, t, back = false, fwd = false) {
     const L = this.L;
     if (!L || m == null || !L.measures[m]) return this.hideOverlay('play');
     const mg = L.measures[m];
     const sy = L.systems[mg.sys];
-    const x = tickToX(mg, t);
+    const x = this.playX(m, t, back, fwd);
     const sp = this.spPx;
     const el = this.overlay('play', sy.page, 'playline');
-    el.style.left = x * sp + 'px';
-    el.style.top = (sy.staffYs[0] - 2) * sp + 'px';
-    el.style.height = (sy.staffYs[sy.staffYs.length - 1] - sy.staffYs[0] + 8) * sp + 'px';
+    // left / top を変えると、1コマごとに楽譜のページまで描き直しになる。transform なら線だけが動く
+    const h = (sy.staffYs[sy.staffYs.length - 1] - sy.staffYs[0] + 8) * sp + 'px';
+    if (el.style.height !== h) el.style.height = h;
+    el.style.transform = `translate3d(${(x * sp).toFixed(2)}px,${((sy.staffYs[0] - 2) * sp).toFixed(2)}px,0)`;
     return { page: sy.page, x, y: sy.staffYs[0] };
+  }
+  // 再生の線の横の位置。音符の所はぴったり通って、そのあいだは速さがなめらかに変わる曲線でつなぐ。
+  // 小節の終わりも、次の小節の最初の音符まで続けて動く（小節線で飛ばない）
+  playX(m, t, back, fwd) {
+    const L = this.L, mg = L.measures[m];
+    // まとめた休み（パート譜の長い休み）：何小節分でも、1回でゆっくり通りぬける
+    if (mg.grp) {
+      const g = mg.grp, nx = L.measures[g.last + 1], x0 = mg.ons[0]?.x ?? mg.cx, x1 = nx && nx.sys === mg.sys && nx.ons[0] ? nx.ons[0].x : mg.x1 - 0.8;
+      return x0 + (x1 - x0) * (m - g.first + t / mg.len) / g.count;
+    }
+    if (this.pathOf !== L) { this.pathOf = L; this.paths = new Map(); }
+    const near = (k) => { const q = L.measures[k]; return q && q !== mg && q.sys === mg.sys && q.ons?.length ? q : null; };
+    const pm = back ? near(m - 1) : null, nm = fwd ? near(m + 1) : null, key = `${m}:${pm ? 1 : 0}${nm ? 1 : 0}`;
+    let P = this.paths.get(key);
+    if (!P) {
+      const pts = [], add = (tt, x) => { const z = pts[pts.length - 1]; if (!z || (tt > z.t && x > z.x)) pts.push({ t: tt, x }); };
+      if (pm) for (const o of pm.ons.slice(-2)) add(o.t - pm.len, o.x);
+      if (!pm && mg.ons[0]?.t > 0) add(0, mg.cx);
+      for (const o of mg.ons) add(o.t, o.x);
+      if (nm) for (const o of nm.ons.slice(0, 2)) add(o.t + mg.len, o.x); else add(mg.len, mg.x1 - 0.8);
+      // 行きすぎない3次の補間（Fritsch–Carlson）
+      const n = pts.length, d = [];
+      for (let i = 0; i + 1 < n; i++) d.push((pts[i + 1].x - pts[i].x) / (pts[i + 1].t - pts[i].t));
+      pts.forEach((q, i) => {
+        if (n < 2) q.k = 0; else if (!i) q.k = d[0]; else if (i === n - 1) q.k = d[n - 2];
+        else { const h0 = q.t - pts[i - 1].t, h1 = pts[i + 1].t - q.t, w0 = 2 * h1 + h0, w1 = h1 + 2 * h0; q.k = (w0 + w1) / (w0 / d[i - 1] + w1 / d[i]); }
+      });
+      this.paths.set(key, (P = pts));
+    }
+    if (P.length < 2) return tickToX(mg, t);
+    let i = 0;
+    while (i + 2 < P.length && P[i + 1].t <= t) i++;
+    const A = P[i], B = P[i + 1], h = B.t - A.t, u = Math.max(0, Math.min(1, (t - A.t) / h)), u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * A.x + (u3 - 2 * u2 + u) * h * A.k + (3 * u2 - 2 * u3) * B.x + (u3 - u2) * h * B.k;
   }
 
   // 演奏についてくる：次に弾く場所の線（再生の線とは別の色）

@@ -9,12 +9,13 @@ import { INST } from '../core/score.js';
 import { ROOMS } from '../audio/room.js';
 import { prefs, showCombo } from '../prefs.js';
 import { KEY_CMDS, KEY_CMD, keyLabelOf } from './keys.js';
+import { ClassicRibbon } from './classicribbon.js';
 
 const G = SMUFL.glyphs;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const sv = (d, extra = '') => `<svg viewBox="0 0 24 24" class="lsvg"><path d="${d}" ${extra}/></svg>`;
 const I = {
-  select: sv('M5 3l14 8-6 1.5L10 19z'), input: sv('M16 3l5 5L9 20H4v-5zM13 6l5 5'),
+  ribbon: sv('M3 4h18v16H3zM3 8h18M3 14h18M8 8v6M13 8v6'), select: sv('M5 3l14 8-6 1.5L10 19z'), input: sv('M16 3l5 5L9 20H4v-5zM13 6l5 5'),
   cut: sv('M6 4l12 14M18 4 6 18M6 18a2.5 2.5 0 1 0 0 .1M18 18a2.5 2.5 0 1 0 0 .1'), copy: sv('M8 8h11v12H8zM5 16V4h11'),
   paste: sv('M9 4h6v3H9zM7 5H5v16h14V5h-2M9 12h6M9 16h4'), del: sv('M20 6H9l-6 6 6 6h11zM16 10l-4 4m0-4 4 4'),
   repeat: sv('M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5'), piano: sv('M3 5h18v14H3zM8 5v14M13 5v14M18 5v14'),
@@ -81,7 +82,7 @@ export function buildTabs(app) {
     { id: 'home', ja: 'ホーム', groups: [
       { ja: 'モード', items: [{ id: 'modeSwitch', special: 'mode' }] },
       { ja: '音価', items: DURS.map(([t, k, ja]) => ({ id: 'dur:' + t, ja, title: `${ja}音符（${k}）`, icon: g(DUR_GLYPH[t]), size: 'sm', key: k, run: () => a.setDuration(t), on: () => st().dur.type === t, inputOn: true })) },
-      { ja: '', items: [
+      { ja: '付点・休符', items: [
         { id: 'dot', ja: '付点', title: '付点（.）', icon: `<span class="dotg">${g('metNoteQuarterUp')}${g('metAugmentationDot')}</span>`, size: 'sm', key: '.', run: () => a.toggleDot(), on: () => !!st().dur.dots, inputOn: true },
         { id: 'rest', ja: '休符', title: '休符（0）／選択中を休符に', icon: g('restQuarter'), size: 'sm', key: '0', run: () => a.toggleRestMode(), on: () => st().mode === 'input' && st().rest, inputOn: true },
         { id: 'tie', ja: 'タイ', title: 'タイ（T）', icon: I.tie, size: 'sm', key: 'T', run: () => a.tie() },
@@ -104,7 +105,7 @@ export function buildTabs(app) {
         { id: 'copy', ja: 'コピー', title: 'コピー（Ctrl+C）', icon: I.copy, size: 'sm', run: () => a.copy(false) },
         { id: 'paste', ja: '貼り付け', title: '貼り付け（Ctrl+V）', icon: I.paste, size: 'sm', run: () => a.paste(), dis: () => !a.clip },
         { id: 'selAll', ja: 'すべて選択', title: 'すべて選択（Ctrl+A）', icon: I.selall, size: 'sm', run: () => a.selectAll() },
-        // ボタンは「モード」の中（選択・投げ縄・入力）。ここは検索とクイックアクセス用
+        // ボタンは楽譜のすみ（丸いボタン）。ここは検索とクイックアクセス用
         { id: 'lasso', hid: true, ja: '投げ縄', title: '投げ縄：音符・記号・小節など、囲んだものを全部選ぶ → つかんで引っぱるか、出てくるボタンで移動・複製・切り取り・コピー・詳細（Q）', icon: I.lasso, size: 'sm', run: () => a.lasso.toggle(), on: () => a.lasso.on },
         { id: 'extend', ja: '範囲', title: '範囲を選ぶ：今の選択から、次にタップした音符・小節まで（Shift+クリックと同じ）', icon: I.range, size: 'sm', run: () => a.startExtend(), on: () => !!st().extend },
         { id: 'piano', ja: '鍵盤', title: '画面鍵盤の表示／非表示', icon: I.piano, size: 'sm', run: () => a.piano.toggle(), on: () => !a.piano.el.hidden },
@@ -222,6 +223,7 @@ export function buildTabs(app) {
         { id: 'vcolor', ja: '声部の色分け', title: '声部ごとに色を変えて表示', icon: I.color, size: 'mid', run: () => a.prefs.set('colorVoices', !a.state.colorVoices), on: () => a.state.colorVoices },
         { id: 'rangeChk', ja: '音域チェック', title: '楽器の音域から外れた音を赤く', icon: I.range, size: 'mid', run: () => a.setView({ rangeCheck: !a.viewOpts.rangeCheck }), on: () => a.viewOpts.rangeCheck },
         { id: 'pianoV', ja: '画面鍵盤', title: '画面鍵盤の表示／非表示', icon: I.piano, size: 'mid', run: () => a.piano.toggle(), on: () => !a.piano.el.hidden },
+        { id: 'ribStyle', ja: 'リボンの形', title: 'リボンの形：シンプル（1段）/ クラシック（3段・名前つき）', icon: I.ribbon, size: 'mid', drop: true, menu: () => a.ribbon.styleMenu() },
         { id: 'panelV', ja: '記号パレット', title: '記号パレット（F9）', icon: I.panel, size: 'mid', run: () => a.ribbon.togglePanel(), on: () => a.ribbon.panelOpen },
         { id: 'themeV', ja: 'テーマ', title: '明るい / 暗い', icon: I.theme, size: 'mid', drop: true, menu: () => [['auto', '端末の設定に合わせる'], ['light', 'ライト'], ['dark', 'ダーク']].map(([v, l]) => ({ label: `${(a.theme || 'auto') === v ? '✓ ' : ''}${l}`, run: () => a.setTheme(v) })) },
       ] },
@@ -279,14 +281,14 @@ export class Ribbon {
     this.panelEl = document.getElementById('rbPanel');
     this.sideEl = document.getElementById('sidePanel');
     for (const t of this.tabs) for (const gr of t.groups) for (const it of gr.items) this.cmds[it.id] = { ...it, tab: t.ja, group: gr.ja };
+    this.cl = new ClassicRibbon(this);
     this.renderTabs();
     this.renderPanel();
     this.renderSide();
     this.panelEl.addEventListener('click', (e) => this.onClick(e));
     // マウスのホイールでリボンを横にスクロール
     this.panelEl.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && this.panelEl.scrollWidth > this.panelEl.clientWidth) { this.panelEl.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
-    this.panelEl.addEventListener('input', (e) => { if (e.target.id === 'rbSpeed') { this.app.speed = +e.target.value / 100; this.panelEl.querySelector('#rbSpeedL').textContent = e.target.value + '%'; } });
-    this.panelEl.addEventListener('change', (e) => { if (e.target.id === 'rbSpeed' && this.app.player.playing) { this.app.player.stop(true); this.app.togglePlay(); } });
+    this.bindSpeed(this.panelEl);
     document.getElementById('rbCollapse').onclick = () => this.setCollapsed(!document.body.classList.contains('rb-collapsed'));
     try { if (localStorage.getItem('kanade.rbCollapsed') === '1') document.body.classList.add('rb-collapsed'); } catch (e) { /* 使えない環境 */ }
     const rs = prefs.get('ribbonStart');
@@ -294,7 +296,8 @@ export class Ribbon {
     // リボンのボタン・記号を右クリック（長押し）→ クイックアクセスツールバーに追加
     this.bindQatAdd(this.panelEl);
     this.bindQatAdd(this.sideEl);
-    this.bindQatAdd(document.body, '.menu.gallery');
+    this.bindQatAdd(document.body, '.menu.gallery, .menu.rgpop');
+    document.getElementById('rbOpt').onclick = (e) => app.dialogs.menu(e.currentTarget, this.styleMenu());
     this.renderQat();
     this.updateCollapseIcon();
     document.body.classList.toggle('panel-open', this.panelOpen);
@@ -366,7 +369,7 @@ export class Ribbon {
     if (below) { if (el.parentNode !== host.parentNode || el.previousElementSibling !== host) host.after(el); } else if (el.nextElementSibling !== host) host.before(el);
     el.classList.toggle('below', below);
     el.classList.toggle('labels', prefs.get('qatLabels'));
-    el.innerHTML = list.map((id, i) => { const q = this.qatItem(id); return q ? `<button class="tb qb" data-qi="${i}" title="${esc(q.title)}${q.key ? '（' + esc(showCombo(q.key)) + '）' : ''}"><span class="ri">${q.icon || ''}</span><span class="ql">${esc(q.ja)}</span></button>` : ''; }).join('') +
+    el.innerHTML = list.map((id, i) => { const q = this.qatItem(id); return q ? `<button class="tb qb" data-qi="${i}" data-qat="${esc(id)}" title="${esc(q.title)}${q.key ? '（' + esc(showCombo(q.key)) + '）' : ''}"><span class="ri">${q.icon || ''}</span><span class="ql">${esc(q.ja)}</span></button>` : ''; }).join('') +
       `<button class="tb icon qmore" data-qact="more" title="クイックアクセスツールバーの設定">${I.expand}</button>`;
     el.onclick = (e) => {
       if (this.qatLong) { this.qatLong = false; return; }
@@ -395,6 +398,7 @@ export class Ribbon {
     show(['btnUndo', 'btnRedo'], prefs.get('tbUndo'));
     show(['btnRewind', 'btnRec', 'btnPlay'], prefs.get('tbPlay'));
     show(['btnTempo'], prefs.get('tbTempo'));
+    show(['tclock'], prefs.get('tbTempo') || (prefs.get('tbPlay') && prefs.get('playTime') !== 'off')); // 再生時間の場所（テンポと共用）
     show(['btnMidi'], prefs.get('tbMidi'));
     show(['btnFull'], prefs.get('tbFull'));
     show(['btnHelp'], prefs.get('tbHelp'));
@@ -447,26 +451,53 @@ export class Ribbon {
     root.addEventListener('click', (e) => { if (fired) { fired = false; e.stopPropagation(); e.preventDefault(); } }, true);
   }
 
+  // 選択・入力。投げ縄は楽譜のすみの丸いボタンにあるので、それを消しているときだけここに出す
+  modeHtml() {
+    const las = prefs.get('lassoBtn') === 'off' ? `<button data-cmd="lasso" class="las" title="投げ縄（Q）：囲んだものを全部選ぶ">${I.lasso}<span>投げ縄</span></button>` : '';
+    return `<div class="mode-switch"><button data-cmd="mode:select" class="sel" title="選択モード（Esc）">${I.select}<span>選択</span></button>${las}<button data-cmd="mode:input" class="inp" title="入力モード（N）">${I.input}<span>入力</span></button></div>`;
+  }
+  voicesHtml() { return `<div class="voices">${[0, 1, 2, 3].map(v => `<button class="rb sm" data-cmd="voice:${v}" data-v="${v}" title="声部${v + 1}（Alt+${v + 1}）"><span class="ticon bold">${v + 1}</span></button>`).join('')}</div>`; }
+  // リボンの形（シンプル = 1段で横にすべらせる / クラシック = 3段。classicribbon.js）
+  get classic() { return prefs.get('ribbonStyle') === 'classic'; }
+  restyle() { this.renderPanel(); this.app.view.onResize(); }
+  styleMenu() {
+    const now = prefs.get('ribbonStyle'), shut = document.body.classList.contains('rb-collapsed');
+    const set = (v) => { if (shut) this.setCollapsed(false); prefs.set('ribbonStyle', v); };
+    return [{ head: 'リボンの形' }, { label: `${now === 'simple' ? '✓ ' : ''}シンプル（1段・横にすべらせる）`, run: () => set('simple') }, { label: `${now === 'classic' ? '✓ ' : ''}クラシック（3段・名前つき。Word や Excel と同じ形）`, run: () => set('classic') },
+      '-', { label: shut ? 'リボンを出す' : 'リボンをたたむ（楽譜を広く）', kbd: 'Ctrl+F1', run: () => this.setCollapsed(!shut) }, { label: 'クイックアクセスツールバーの設定…', run: () => this.app.settings.open('bar') }];
+  }
+  bindSpeed(root) {
+    root.addEventListener('input', (e) => { if (e.target.id === 'rbSpeed') { this.app.speed = +e.target.value / 100; root.querySelector('#rbSpeedL').textContent = e.target.value + '%'; } });
+    root.addEventListener('change', (e) => { if (e.target.id === 'rbSpeed' && this.app.player.playing) { this.app.player.stop(true); this.app.togglePlay(); } });
+  }
+
   btnHtml(it) {
-    if (it.special === 'mode') return `<div class="mode-switch"><button data-cmd="mode:select" class="sel" title="選択モード（Esc）">${I.select}<span>選択</span></button><button data-cmd="lasso" class="las" title="投げ縄（Q）：囲んだものを全部選ぶ">${I.lasso}<span>投げ縄</span></button><button data-cmd="mode:input" class="inp" title="入力モード（N）">${I.input}<span>入力</span></button></div>`;
-    if (it.special === 'voices') return `<div class="voices">${[0, 1, 2, 3].map(v => `<button class="rb sm" data-cmd="voice:${v}" data-v="${v}" title="声部${v + 1}（Alt+${v + 1}）"><span class="ticon bold">${v + 1}</span></button>`).join('')}</div>`;
+    if (it.special === 'mode') return this.modeHtml();
+    if (it.special === 'voices') return this.voicesHtml();
     if (it.special === 'speed') return `<label class="speed" title="再生の速さ"><span>速さ</span><input type="range" id="rbSpeed" min="40" max="150" step="5" value="${Math.round((this.app.speed || 1) * 100)}"><b id="rbSpeedL">${Math.round((this.app.speed || 1) * 100)}%</b></label>`;
     const cls = `rb ${it.size || 'mid'}${it.drop ? ' drop' : ''}${prefs.get('qat').includes(it.id) ? ' inqat' : ''}`;
     return `<button class="${cls}" data-cmd="${esc(it.id)}" title="${esc(it.title || it.ja)}${it.key ? `（${esc(it.key)}）` : ''}"><span class="ri">${it.icon || ''}</span>${it.size === 'sm' ? '' : `<span class="rl">${esc(it.ja)}${it.drop ? '<i class="caret"></i>' : ''}</span>`}${it.key && it.size === 'sm' ? `<span class="key">${esc(it.key.replace('Shift+', '⇧'))}</span>` : ''}</button>`;
   }
   renderPanel() {
     const t = this.tabs.find(x => x.id === this.tab) || this.tabs[0];
+    document.body.classList.toggle('rb-classic', this.classic);
+    this.panelEl.scrollLeft = 0;
+    if (this.classic) return this.cl.render();
+    this.panelEl.classList.remove('two');
     this.panelEl.innerHTML = t.groups.map(gr => `<div class="rg"><div class="rg-items">${gr.items.filter(it => !it.hid).map(it => this.btnHtml(it)).join('')}</div>${gr.ja ? `<div class="rg-l">${esc(gr.ja)}</div>` : ''}</div>`).join('');
     this.panelEl.dataset.tab = t.id;
     this.update();
   }
 
   onClick(e) {
+    const s = e.target.closest('[data-rg]');
+    if (s) return this.cl.open(+s.dataset.rg, s);
     const b = e.target.closest('[data-cmd]');
-    if (!b) return;
+    if (b) this.onCmd(b.dataset.cmd, b);
+  }
+  onCmd(id, b) {
     const a = this.app;
     a.synth.ensure();
-    const id = b.dataset.cmd;
     const [k, v] = id.split(':');
     if (k === 'mode') { if (v === 'select' && a.lasso.on) a.lasso.toggle(false, true); return a.setMode(v); }
     if (k === 'voice') return a.setVoice(+v);
@@ -624,7 +655,9 @@ export class Ribbon {
   update() {
     const a = this.app, st = a.state;
     if (!a.score) return; // 起動の途中（楽譜を開く前）。開いたあとにもう一度呼ばれる
-    this.panelEl.querySelectorAll('[data-cmd]').forEach(btn => {
+    if (this.classic) this.cl.sync();
+    const pop = document.querySelector('.rgpop');
+    [...this.panelEl.querySelectorAll('[data-cmd]'), ...(pop ? pop.querySelectorAll('[data-cmd]') : [])].forEach(btn => {
       const id = btn.dataset.cmd;
       const [k, v] = id.split(':');
       let on = false, inputOn = false;

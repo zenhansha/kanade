@@ -460,12 +460,22 @@ export class Guide {
   }
   cmdTarget(id, box, sub = null) {
     const rb = this.app.ribbon;
-    const el = [...document.querySelectorAll(`#rbPanel [data-cmd="${CSS.escape(id)}"], #topbar [data-qat="${CSS.escape(id)}"]`)].find(shown);
+    const q = CSS.escape(id), el = [...document.querySelectorAll(`#rbPanel [data-cmd="${q}"], .rgpop [data-cmd="${q}"]`), ...document.querySelectorAll(`#topbar [data-qat="${q}"]`)].find(shown);
     if (el) return box(el, sub ? { sub } : {});
+    // クラシックリボンで、1つのボタンにまとまっているグループの中
+    const kg = this.shutGroup(id);
+    if (kg) return box(kg.el, { sub: `「${kg.ja}」を{tap}して開きます` });
     const special = id.startsWith('mode:') || id.startsWith('voice:');
     const t = rb.tabs.find(x => x.groups.some(g => g.items.some(i => i.id === id || (special && i.special === (id.startsWith('mode:') ? 'mode' : 'voices')))));
     const tb = t && document.querySelector(`#rbTabs [data-tab="${t.id}"]`);
     return shown(tb) ? box(tb, { sub: `まず、上の「${t.ja}」タブを{tap}します` }) : null;
+  }
+  shutGroup(id) {
+    const rb = this.app.ribbon;
+    if (!rb.classic) return null;
+    const key = id.startsWith('mode:') ? 'modeSwitch' : id.startsWith('voice:') ? 'voices' : id;
+    for (const el of document.querySelectorAll('#rbPanel [data-rg]')) { const gr = rb.cl.groups()[+el.dataset.rg]; if (rb.cl.idsOf(gr).includes(key)) return { el, ja: gr.ja }; }
+    return null;
   }
   symTarget(id, box) {
     const q = `[data-sym="${CSS.escape(id)}"]`;
@@ -475,7 +485,7 @@ export class Guide {
     // 一覧を開くボタン：今のタブにあればそれ、なければ「記号」タブ
     const rb = this.app.ribbon, cat = rb.symCat(id);
     if (!cat) return null;
-    const here = [...document.querySelectorAll('#rbPanel [data-cmd]')].find(b => shown(b) && rb.cmds[b.dataset.cmd]?.gallery === cat);
+    const here = [...document.querySelectorAll('#rbPanel [data-cmd], .rgpop [data-cmd]')].find(b => shown(b) && rb.cmds[b.dataset.cmd]?.gallery === cat);
     if (here) return box(here, { sub: `「${rb.cmds[here.dataset.cmd].ja.replace(/\u200b/g, '')}」の一覧を開きます` });
     const r = this.cmdTarget('gal:' + cat, box);
     return r && !r.sub ? { ...r, sub: '一覧を開きます' } : r;
@@ -565,6 +575,7 @@ export class Guide {
       return;
     }
     if (act.hold) {
+      for (let i = 0; i < 3 && (await this.find(act.hold)).sub; i++) { await this.tapAt(await this.settle(act.hold)); await this.nap(450); await sleep(40); } // 先に開く必要があるとき（タブ・まとまったグループ）
       const r = await this.find(act.hold); this.reveal(r); await this.nap(200);
       const [x, y] = await this.moveTo((await this.settle(act.hold)) || r);
       this.press(true); this.fire('pointerdown', x, y);

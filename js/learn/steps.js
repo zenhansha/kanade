@@ -22,7 +22,7 @@ export const D = {
   lasso: (a) => a.state.sel?.kind === 'lasso',
   mode: (m) => (a) => a.state.mode === m,
   dur: (t) => (a) => a.state.dur.type === t,
-  menu: () => !!document.querySelector('.menu'),
+  menu: () => !!document.querySelector('.menu:not(.rgpop)'), // .rgpop = クラシックリボンの、まとまったグループの中身
   dlg: (t) => () => !!document.querySelector('.dialog header')?.textContent.includes(t),
   noDlg: () => !document.querySelector('.dialog'),
   tab: (id) => (a) => a.ribbon.tab === id,
