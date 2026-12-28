@@ -9,6 +9,8 @@
 import * as B from '../core/block.js';
 import { clefInfo } from '../core/score.js';
 import { absToLoc } from '../core/stream.js';
+import { markKey } from '../core/massedit.js';
+import { openLassoMenu } from './lassomenu.js';
 import { tickToX } from '../engrave/layout.js';
 import { TPQ, diatonic } from '../core/music.js';
 import { SMUFL } from '../smufl.js';
@@ -23,6 +25,7 @@ const ICON = {
   copy: sv('M8 8h11v12H8zM5 16V4h11'),
   del: sv('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13'),
   add: sv('M12 5c-4.5 0-8 2-8 4.8S7.5 14.6 12 14.6s8-2 8-4.8M7 14c-1 1.5-1 3.5 1 4.5M18 15v6M15 18h6'),
+  more: sv('M4 7h9M17 7h3M4 17h3M11 17h9M15 4.7a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6M9 14.7a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6'),
   close: sv('M6 6l12 12M18 6 6 18'),
 };
 
@@ -77,14 +80,131 @@ export class Lasso {
   }
   get sel() { const s = this.app.state.sel; return s?.kind === 'lasso' ? s : null; }
 
-  toggle(on = !this.on) {
+  toggle(on = !this.on, quiet = false) {
     const a = this.app;
+    if (this.on === on) return;
     this.on = on;
     if (on && a.state.mode === 'input') a.setMode('select');
     document.body.classList.toggle('lasso-on', on);
     if (!on) { this.cancelPlace(); this.addNext = false; }
-    a.toast(on ? '投げ縄：ぐるっと囲むと、中の音符・記号・小節を全部選べます（サッとなぞるとなぞった物だけ。タップはいつもどおり）' : '投げ縄：オフ', on ? 3600 : 1400);
+    // 長い説明は、はじめの2回だけ
+    if (!quiet) { this.told = (this.told || 0) + (on ? 1 : 0); a.toast(!on ? '投げ縄をやめて、選択に戻しました' : this.told > 2 ? '投げ縄' : '投げ縄：ぐるっと囲むと、中の音符・記号・小節を全部選べます（サッとなぞるとなぞった物だけ。タップはいつもどおり）', on && this.told <= 2 ? 3600 : 1400); }
     a.updateUI();
+  }
+  // 投げ縄に切り替えずに、その場で1回だけ囲む（長押ししてそのままなぞる・Alt を押しながらドラッグ）
+  quick(x, y, e) {
+    this.app.view.hover(null);
+    this.begin({ clientX: x, clientY: y, shiftKey: e.shiftKey, ctrlKey: false, metaKey: false });
+    this.extend(e);
+  }
+
+  // ───────── いつでも押せる、楽譜の上の投げ縄ボタン ─────────
+  fab() {
+    const a = this.app, pos = prefs.get('lassoBtn');
+    if (!this.fabEl) {
+      this.fabEl = document.createElement('button');
+      this.fabEl.className = 'lfab';
+      this.fabEl.id = 'lassoFab';
+      this.fabEl.innerHTML = `${sv('M12 4c-5 0-9 2.5-9 5.5S7 15 12 15s9-2.5 9-5.5S17 4 12 4zM7 14c-1 1.5-1 3.5 1 4.5s3 2.5 2 3.5')}<span>投げ縄</span>`;
+      this.fabEl.addEventListener('click', () => { a.synth?.ensure(); this.toggle(); });
+      document.getElementById('work').appendChild(this.fabEl);
+    }
+    const f = this.fabEl;
+    f.hidden = pos === 'off';
+    f.classList.toggle('left', pos === 'left');
+    f.classList.toggle('on', this.on);
+    f.title = this.on ? '投げ縄をやめて、ふつうの選択に戻す' : '投げ縄：囲んだものを全部選ぶ';
+    f.setAttribute('aria-pressed', this.on);
+  }
+
+  // ───────── 選んだものを、ほかの見方で ─────────
+  // 高さを変えられる音符（休符・打楽器でない）
+  pitchedIds() {
+    const a = this.app;
+    return this.ids().filter(id => { const f = a.E.findEvent(a.score, id); return f && !f.ev.rest && a.score.parts[f.p].staves[f.s].clef !== 'percussion'; });
+  }
+  // 囲んだものがある譜表（上から順）
+  staves(block = this.sel?.block) {
+    const a = this.app, seen = new Map();
+    for (const x of [...(block?.streams || []), ...(block?.marks || []).filter(r => r.p != null)]) seen.set(`${x.p}:${x.s}`, { p: x.p, s: x.s });
+    return [...seen.values()].sort((x, y) => a.rowOf(x.p, x.s) - a.rowOf(y.p, y.s));
+  }
+  // 囲んだものが入っている小節と段（小節の範囲選択と同じ形）
+  measures(block = this.sel?.block) {
+    const a = this.app, A = a.L.attrs, last = a.score.measures.length - 1;
+    let m1 = Infinity, m2 = 0, r1 = Infinity, r2 = 0;
+    const add = (x, y) => { m1 = Math.min(m1, x); m2 = Math.max(m2, y); };
+    for (const st of block.streams) add(absToLoc(A, st.a).m, absToLoc(A, Math.max(st.a, st.b - 1)).m);
+    for (const r of block.marks || []) { const m = absToLoc(A, r.at).m; add(m, m); }
+    for (const x of this.staves(block)) { const r = a.rowOf(x.p, x.s); r1 = Math.min(r1, r); r2 = Math.max(r2, r); }
+    if (r1 === Infinity) r1 = r2 = this.firstRow(block) ?? 0;
+    m1 = Math.min(m1, last); m2 = Math.min(m2, last);
+    return { kind: 'range', m1, m2, r1, r2, a: m1, ra: r1 };
+  }
+  // 一括編集の対象（囲んだ音符・記号だけ）
+  range() {
+    const b = this.sel.block;
+    return { ...this.app.rangeStaves(this.measures(b)), only: new Set(this.ids()), streams: b.streams,
+      marks: new Set((b.marks || []).filter(r => r.type === 'dir' || r.type === 'span').map(r => markKey(r.type, r.p, r.s, r.m, r.idx))) };
+  }
+  // 記号を付けたあと：囲んだ音符に付いた新しい記号も、いっしょに選ぶ（動かすときに付いてくるように）
+  reattach(ids = null) {
+    const a = this.app, s = this.sel;
+    if (!s || a.state.mode !== 'select') return;
+    const b = B.makeBlock(a.score, { ids: ids || this.ids(), marks: s.block.marks || [] });
+    if (b) s.block = b;
+    a.refreshOverlays(); a.updateUI();
+  }
+  // 囲んだ範囲を、次（前）の音符まで広げる・縮める
+  grow(dir, end = 'right') {
+    const a = this.app, s = this.sel, ids = [];
+    if (!s?.block.streams.length) return;
+    const was = this.ids().length;
+    for (const st of s.block.streams) {
+      const mine = B.blockIds(a.score, { streams: [st] });
+      if (!mine.length) continue;
+      const f = a.E.findEvent(a.score, end === 'right' ? mine[mine.length - 1] : mine[0]);
+      const nx = (end === 'right') === (dir > 0) ? (dir > 0 ? a.E.nextEvent : a.E.prevEvent)(a.score, f) : null;
+      if (nx) mine.push(nx.ev.id); else if ((end === 'right') !== (dir > 0) && mine.length > 1) mine.splice(end === 'right' ? -1 : 0, 1);
+      ids.push(...mine);
+    }
+    // 前の範囲に付いていた記号はいったん外して、新しい範囲に付いているものを選び直す
+    const old = new Set(B.attachedMarks(a.score, s.block.streams).map(B.refKey));
+    const b = B.makeBlock(a.score, { ids, marks: s.block.marks.filter(r => !old.has(B.refKey(r))) });
+    if (!b) return;
+    s.block = b;
+    a.refreshOverlays(); a.updateUI();
+    if (this.ids().length === was) a.toast((end === 'right') !== (dir > 0) ? 'これ以上は縮められません' : dir > 0 ? 'これより後ろに音符はありません' : 'これより前に音符はありません');
+  }
+  // 音符だけ・記号だけにする
+  keep(what) {
+    const a = this.app, s = this.sel;
+    s.block = what === 'notes' ? { streams: s.block.streams, marks: [] } : { streams: [], marks: s.block.marks };
+    a.refreshOverlays(); a.updateUI();
+    a.toast(`${this.summary()}を選んでいます`);
+  }
+  // すぐ後ろにもう一度（R）
+  repeat() {
+    const a = this.app, s = this.sel;
+    if (!s.block.streams.length) return a.toast('くり返す音符か小節を囲んでください');
+    const clip = B.readBlock(a.score, s.block), T = Math.max(...s.block.streams.map(x => x.b));
+    let nb = null;
+    a.edit('くり返し', () => { nb = B.writeClip(a.score, clip, T); if (!nb) return false; });
+    if (!nb) return;
+    a.state.sel = { kind: 'lasso', block: nb };
+    a.refreshOverlays(); a.updateUI();
+    const g = a.L.evGeom[this.ids()[0]];
+    if (g) a.view.ensureVisible(g.page, g.x, g.oy + 2);
+    a.toast('すぐ後ろに、もう一度入れました');
+  }
+  // 囲んだ n 個の音符を n連符に
+  tuplet(n) {
+    const a = this.app, ids = this.ids();
+    let ok = null;
+    if (ids.length === n) a.edit(n + '連符', () => { ok = a.E.tupletize(a.score, ids, n); if (!ok) return false; });
+    if (!ok) return a.toast(n === 2 ? '2連符は、音符を1つだけ選んで付けてください' : `同じ小節に並んだ、同じ長さの音符を${n}つ囲むと、${n}連符にできます`, 3000);
+    this.reattach(ids);
+    a.toast(`${n}連符にしました（余った所は休符）`, 2200);
   }
 
   // ───────── 選べるものの位置（画面の座標）を集める ─────────
@@ -333,6 +453,10 @@ export class Lasso {
         if (k === 'cut' || k === 'copy') return this.copy(k === 'cut');
         if (k === 'del') return this.clear();
         if (k === 'add') return this.toggleAdd();
+        if (k === 'more') { // ボタンは描き直されることがあるので、位置だけ覚えておく
+          const r = b.getBoundingClientRect();
+          return openLassoMenu(a, { getBoundingClientRect: () => r });
+        }
         if (k === 'close') { a.state.sel = null; this.addNext = false; this.cancelPlace(); a.refreshOverlays(); a.updateUI(); }
         if (k === 'cancel') this.cancelPlace();
       });
@@ -346,6 +470,7 @@ export class Lasso {
         <button data-lb="copy" title="コピー（Ctrl+C）。貼り付けは、置きたい所を選んで Ctrl+V か長押しメニュー">${ICON.copy}<span>コピー</span></button>
         <button data-lb="del" title="消す（音符は休符に、記号は取る。Delete）">${ICON.del}<span>消す</span></button>
         <button data-lb="add" class="lb-add${this.addNext ? ' active' : ''}" title="次に囲んだものを、今の選択に足す（Shift を押しながら囲んでも同じ）">${ICON.add}<span>${this.addNext ? '囲んで足す' : '足す'}</span></button>
+        <button data-lb="more" class="lb-more" title="詳細：音の高さ・記号・音部記号・小節など、できること全部（右クリック・長押しでも）">${ICON.more}<span>詳細</span></button>
         <button data-lb="close" class="lb-x" title="選ぶのをやめる（Esc）">${ICON.close}</button>`;
     this.bar.hidden = false;
     // 囲んだ枠の左上の、すぐ上に出す（上が足りなければ枠の下）

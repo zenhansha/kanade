@@ -53,7 +53,7 @@ export const COURSE_LESSONS = [
   { id: 'piano-in', course: 'c1', ch: 'input', title: '画面の鍵盤で入れる', desc: '楽譜の下にピアノの鍵盤を出して、弾いた音を入れます。', kw: '画面鍵盤 ピアノ 鍵盤 キーボード 弾いて', score: 'blank', done: '鍵盤の上の帯で、長さ・休符・取り消しもできます。',
     steps: [
       S.cmd('piano', '「鍵盤」を{tap}します', '楽譜の下に、ピアノの鍵盤が出てきます。', D.piano),
-      S.cmd('mode:input', '「入力」にします', '選択モードのときは音が鳴るだけで、楽譜には入りません。', D.mode('input')),
+      S.cmd('mode:input', '「入力」にします', '選択モードのときは、選んでいるパートの音で鳴るだけで、楽譜には入りません。', D.mode('input')),
       { t: 'ドの鍵盤を弾きます', m: '弾いた音がカーソルの所に入ります。', at: 'key:60', done: (a) => count(a, 0) >= 1 },
       { t: '続けてミ', m: '', at: 'key:64', done: (a) => count(a, 0) >= 2 },
       { t: 'ソ', m: '', at: 'key:67', done: (a) => count(a, 0) >= 3 },
@@ -172,6 +172,7 @@ export const COURSE_LESSONS = [
   { id: 'play', course: 'c4', ch: 'play', title: '再生して聞く', desc: '好きな所から聞いたり、ゆっくり聞いたりできます。', kw: '再生 聞く 鳴らす 途中から 速さ ゆっくり 停止', score: 'long', done: '小節を選んでから再生すると、そこから始まります。',
     steps: [
       S.play('再生ボタンで、始めから鳴らします', '曲が進むと、画面も自動でついていきます。{key:play}'),
+      S.info('楽譜の左下に、経過時間と全体の長さが出ます', 'そこを{tap}すると、残り時間に変わります。', '#playTime'),
       S.stop('もう一度押すと止まります'),
       S.meas(4, '途中から聞きたいときは、その小節を選びます', ''),
       S.play('再生すると、5小節目から始まります', ''),

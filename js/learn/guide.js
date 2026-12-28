@@ -590,6 +590,7 @@ export class Guide {
       const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2 * 1.12, ry = (y1 - y0) / 2 * 1.25, P = (k) => [cx + rx * Math.cos(k * Math.PI * 2 - 2.4), cy + ry * Math.sin(k * Math.PI * 2 - 2.4)];
       await this.moveTo({ x: P(0)[0], y: P(0)[1], w: 0, h: 0 });
       this.press(true); this.fire('pointerdown', ...P(0));
+      if (act.quick) await sleep(prefs.get('longPress') + 450); // 長押ししてメニューが出てから、そのままなぞる
       const n = this.speed > 4 ? 16 : 34;
       for (let i = 1; i <= n; i++) { const q = P(i / n); this.putFinger(...q, 0); this.fire('pointermove', ...q); await sleep(this.speed > 4 ? 8 : 26); }
       this.fire('pointerup', ...P(1)); this.press(false);

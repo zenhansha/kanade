@@ -40,7 +40,7 @@ export const KEY_CMDS = [
   { id: 'delete', g: '編集', ja: '削除（音符を休符に）', keys: ['Delete', 'Backspace'], run: (a) => a.deleteSel() },
   { id: 'escape', g: '編集', ja: '選択を外す / 入力をやめる', keys: ['Escape'], run: (a) => a.escape() },
   { id: 'repeat', g: '編集', ja: 'くり返し（選択中）/ 休符（入力中）', keys: ['R'], run: (a) => (a.state.mode === 'select' && a.state.sel ? a.repeatSelection() : a.enterRest()) },
-  { id: 'lasso', g: '編集', ja: '投げ縄（囲んで選ぶ）のオン / オフ', keys: ['Shift+L'], run: (a) => a.lasso.toggle() },
+  { id: 'lasso', g: '編集', ja: '投げ縄（囲んで選ぶ）のオン / オフ', keys: ['Q', 'Shift+L'], run: (a) => a.lasso.toggle() },
   { id: 'extendRight', g: '編集', ja: '選ぶ範囲を右へ広げる（線は始まりを右へ）', keys: ['Shift+ArrowRight'], run: (a) => extend(a, 1) },
   { id: 'extendLeft', g: '編集', ja: '選ぶ範囲を左へ広げる（線は始まりを左へ）', keys: ['Shift+ArrowLeft'], run: (a) => extend(a, -1) },
   { id: 'next', g: '編集', ja: '次へ（線は終わりを右へ）', keys: ['ArrowRight', 'Ctrl+ArrowRight'], run: (a) => (markSel(a) ? a.nudgeMark(1, 'end') : a.moveCaret(1)) },
@@ -108,6 +108,7 @@ function extend(a, dir) {
   const sel = a.state.sel;
   if (markSel(a)) return a.nudgeMark(dir, 'start');
   if (a.state.mode === 'select' && sel?.kind === 'event') return a.extendSel(dir);
+  if (a.state.mode === 'select' && sel?.kind === 'lasso') return a.lasso.grow(dir);
   return a.moveCaret(dir);
 }
 
@@ -118,6 +119,8 @@ export function keysOf(id, overrides = prefs.get('keys')) {
 }
 export function buildKeyMap(overrides = prefs.get('keys')) {
   const map = new Map();
+  // 自分で変えたキーを先に（あとから増えた操作の初期のキーと同じでも、自分で決めた方が勝つ）
+  for (const c of KEY_CMDS) if (overrides?.[c.id]) for (const k of keysOf(c.id, overrides)) if (!map.has(k)) map.set(k, c.id);
   for (const c of KEY_CMDS) for (const k of keysOf(c.id, overrides)) if (!map.has(k)) map.set(k, c.id);
   return map;
 }

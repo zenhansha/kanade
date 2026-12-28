@@ -6,7 +6,7 @@ import { exportMusicXML, importMusicXML } from '../js/io/musicxml.js';
 import { layoutScore } from '../js/engrave/layout.js';
 import { serializeKanade, parseKanade } from '../js/io/kanade.js';
 import * as K from '../js/core/marks.js';
-import { buildPerformance } from '../js/audio/player.js';
+import { buildPerformance, clock, timeText } from '../js/audio/player.js';
 import * as S from '../js/core/stream.js';
 import * as MA from '../js/core/massedit.js';
 import * as PC from '../js/core/perc.js';
@@ -22,6 +22,7 @@ import * as AC from '../js/core/accomp.js';
 import { readVersion, compareVersions } from '../js/update.js';
 import fs from 'node:fs';
 import * as B from '../js/core/block.js';
+import { makeLoop } from '../js/audio/synth.js';
 import { Prefs, PREF_DEFS, cleanPref, comboFromEvent, canonCombo, showCombo } from '../js/prefs.js';
 import { KEY_CMDS, buildKeyMap, keysOf } from '../js/ui/keys.js';
 
@@ -1455,6 +1456,58 @@ test('投げ縄で何でも：消すと記号も取れる（拍子記号も）�
   // 取り消しのあと、なくなった記号は選択から外れる
   const gone = B.validateBlock(sc, { streams: [], marks: [{ type: 'dir', p: 0, s: 0, m: 1, idx: 0, at: 4 * TPQ }] });
   eq(gone, null);
+});
+
+test('投げ縄の「まとめて直す」：囲んだ音符・記号だけが変わる / 連符にする / 自分で決めたキーが勝つ', () => {
+  const sc = createScore({ insts: ['flute'], measures: 3 });
+  const N = ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'], P = (i) => [{ step: N[i], alter: 0, octave: i === 7 ? 5 : 4 }];
+  S.writeStream(sc, 0, 0, 0, N.map((_, i) => ({ start: i * TPQ, end: (i + 1) * TPQ, pitches: P(i) })));
+  const v = (s, m) => s.parts[0].staves[0].measures[m].voices[0], cp = () => JSON.parse(JSON.stringify(sc));
+  K.addDir(sc, 0, 0, 0, { t: 0, k: 'chord', text: 'C' }); K.addDir(sc, 0, 0, 0, { t: 2 * TPQ, k: 'chord', text: 'F' });
+  for (const e of [...v(sc, 0), ...v(sc, 1)]) e.art = ['stacc'];
+  // 2〜3拍目（D・E）を囲む。F のコードはその中、C のコードは外
+  const rg = (s) => { const b = B.makeBlock(s, { ids: [v(s, 0)[1].id, v(s, 0)[2].id] }); return { m1: 0, m2: 0, staves: [[0, 0]], only: new Set(B.blockIds(s, b)), streams: b.streams, marks: new Set(b.marks.filter(r => r.type === 'dir').map(r => MA.markKey('dir', r.p, r.s, r.m, r.idx))) }; };
+  let c = cp(); MA.transposeBy(c, rg(c), 1, 2);
+  eq(desc(v(c, 0)), 'C4:quarter E4:quarter F♯4:quarter F4:quarter', '囲んだ2つだけ移調');
+  eq(v2(c), ['C', 'G'], 'コードネームも囲んだ分だけ');
+  function v2(s) { return s.parts[0].staves[0].measures[0].dirs.map(d => d.text); }
+  c = cp(); MA.setArticAll(c, rg(c), 'stacc', false); eq(v(c, 0).map(e => !!e.art), [true, false, false, true]);
+  c = cp(); MA.clearItems(c, rg(c), { chords: true, art: true }); eq(v2(c), ['C']); eq(v(c, 0).map(e => !!e.art), [true, false, false, true]);
+  c = cp(); MA.clearItems(c, rg(c), { notes: true }); eq(desc(v(c, 0)), 'C4:quarter r:quarter r:quarter F4:quarter');
+  c = cp(); MA.retrograde(c, rg(c)); eq(desc(v(c, 0)), 'C4:quarter E4:quarter D4:quarter F4:quarter');
+  c = cp(); let r = rg(c); MA.scaleDurations(c, r, 0.5); eq(desc(v(c, 0)), 'C4:quarter D4:eighth E4:eighth F4:quarter G4:quarter', '後ろは詰まる'); eq([r.streams[0].a / TPQ, r.streams[0].b / TPQ], [1, 2], '選んでいる所もいっしょに縮む');
+  c = cp(); r = rg(c); MA.scaleDurations(c, r, 2); eq(desc(v(c, 1)), 'E4:quarter F4:quarter G4:quarter A4:quarter'); eq(r.streams[0].b / TPQ, 5);
+  // 連符：3つの4分音符 → 2拍に入る3連符（余りは休符）
+  c = cp(); const ids = v(c, 1).slice(0, 3).map(e => e.id);
+  if (!E.canTupletize(c, ids, 3) || E.canTupletize(c, ids, 4) || E.canTupletize(c, [v(c, 0)[3].id, ...ids.slice(0, 2)], 3)) throw new Error('連符にできるかの判定');
+  E.tupletize(c, ids, 3); eq(v(c, 1).map(e => [e.rest ? 'r' : e.notes[0].step, e.type, !!e.tuplet]), [['G', 'quarter', true], ['A', 'quarter', true], ['B', 'quarter', true], ['r', 'quarter', false], ['C', 'quarter', false]]);
+  eq(v(c, 1).reduce((a, e) => a + evTicks(e), 0), 4 * TPQ);
+  // あとから増えた操作の初期のキーより、自分で決めたキー
+  eq(buildKeyMap({ rehearsal: ['Q'] }).get('Q'), 'rehearsal'); eq(buildKeyMap({}).get('Q'), 'lasso');
+});
+
+test('再生中の時間：経過 / 全体・残り・1時間を超える曲・終わりを過ぎた録音', () => {
+  eq([0, 5.9, 65, 599.99, 3725].map(clock), ['0:00', '0:05', '1:05', '9:59', '1:02:05']);
+  eq(timeText('both', 12.4, 94.9), '0:12 / 1:34'); eq(timeText('now', 12.4, 94.9), '0:12'); eq(timeText('left', 12.4, 94.9), '-1:22');
+  eq([timeText('both', 95.1, 94.9), timeText('left', 95.1, 94.9)], ['1:34 / 1:34', '-0:00'], '最後の余韻では、全体の長さで止まる');
+  eq(timeText('both', 100, 94.9), '1:40', '録音で楽譜の終わりを過ぎたら、経過だけ');
+  // 全体の長さは、くり返しと速さも入る（4/4・♩=100 の 4小節 = 9.6 秒）
+  const sc = createScore({ insts: ['flute'], measures: 4, bpm: 100 }), sec = (o) => Math.round(buildPerformance(sc, o).total * 100) / 100, one = sec();
+  eq(sec({ tempoScale: 0.5 }), one * 2);
+  sc.measures[0].repeatStart = true; sc.measures[3].repeatEnd = 2; eq(sec(), one * 2, 'くり返しの分も入る');
+});
+
+test('のばす楽器：録音より長い音は、つなぎ目の分からないくり返しになる', () => {
+  const R = 44100, d = Float32Array.from({ length: Math.round(3.13 * R) }, (_, i) => 0.1 * Math.sin(2 * Math.PI * 441.7 * i / R));
+  const L = makeLoop([d], R);
+  if (L.end - L.start < 1.5 * R || L.end >= d.length) throw new Error('くり返す範囲が変：' + JSON.stringify(L));
+  const at = (i) => d[i < L.end ? i : L.start + (i - L.end)];
+  let step = 0, lo = 9, hi = 0;
+  for (let i = L.end - 200; i < L.end + 200; i++) step = Math.max(step, Math.abs(at(i + 1) - at(i)));
+  for (let k = L.end - 4000; k < L.end + 4000; k += 400) { let x = 0; for (let i = k; i < k + 400; i++) x += at(i) ** 2; x = Math.sqrt(x / 400); lo = Math.min(lo, x); hi = Math.max(hi, x); }
+  if (step > 0.1 * 2 * Math.PI * 441.7 / R * 1.1) throw new Error('段差がある：' + step);
+  if (lo < 0.066 || hi > 0.076) throw new Error('大きさが変わる：' + lo + '〜' + hi);
+  eq(makeLoop([d.slice(0, R)], R), null); // 短い録音はくり返さない
 });
 
 for (const [name, fn] of tests) {

@@ -414,6 +414,19 @@ function ornament(notes, kind, n, fifths, o) {
   for (const q of seq) notes.push({ ...o, start: q.start, end: q.end - 0.005, midi: q.midi, ids: [o.id], oct: undefined });
 }
 
+// 秒 → 「1:05」「1:02:05」
+export const clock = (sec) => {
+  const s = Math.max(0, Math.floor(sec + 1e-6)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, z = (n) => String(n).padStart(2, '0');
+  return h ? `${h}:${z(m)}:${z(s % 60)}` : `${m}:${z(s % 60)}`;
+};
+// 再生中に出す時間。曲の頭からの時間で、くり返しも速さも数えに入る（mode = 環境設定の playTime）
+export const timeText = (mode, sec, total) => {
+  // 楽譜の終わりを過ぎて録音しているとき・全体の長さが分からないとき
+  if (mode === 'now' || !(sec <= total + 0.5)) return clock(sec);
+  const s = Math.min(sec, total);
+  return mode === 'left' ? '-' + clock(Math.floor(total + 1e-6) - Math.floor(s + 1e-6)) : `${clock(s)} / ${clock(total)}`;
+};
+
 export class Player {
   constructor(synth) {
     this.synth = synth;

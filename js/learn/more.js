@@ -1,5 +1,5 @@
 // 「やりたいことから探す」のレッスン。はじめてコースに入れないもの全部（くわしい機能まで）
-import { S, D, ev, count, dirs, every, selNote, inputAt } from './steps.js';
+import { S, D, ev, count, dirs, spans, every, selNote, inputAt } from './steps.js';
 import { cloudDemo } from './course.js';
 
 const N = (m, i, k, s, p) => ({ note: [m, i, k ?? null, s, p] });
@@ -42,6 +42,10 @@ export const MORE_LESSONS = [
   { id: 'midi', ch: 'input', title: 'MIDI キーボードをつないで入れる', desc: '電子ピアノなどをつなぐと、弾いた音がそのまま楽譜に入ります。', kw: 'MIDI キーボード 電子ピアノ 接続 つなぐ USB Bluetooth', score: 'blank', done: '左手で長さ（数字キー）、右手で鍵盤、がいちばん早い入れ方です。',
     steps: [{ t: '上のバーの「MIDI」を{tap}します', m: 'つながると、丸が緑色になります。', at: '#btnMidi', done: D.dlg('MIDI') }, S.info('つながっている機器が、ここに出ます', 'USB か Bluetooth でつなぐと、自動で見つけます。iPad の Safari は MIDI に対応していないので、「Web MIDI Browser」などのアプリで開いてください。', '.dialog .body'),
       S.btn('閉じる', '閉じます', '', D.noDlg), S.cmd('mode:input', '「入力」にして弾くと、音が入ります', '鍵盤を押さえたまま次の鍵盤を弾くと、和音になります。', D.mode('input'))] },
+  { id: 'try-sound', ch: 'input', since: '20.1.0', title: '選んだパートの楽器の音で、鍵盤を弾いてみる', desc: 'チェロの段を選べばチェロの音、フルートの音符を選べばフルートの音で鳴ります。', kw: '試し弾き 音色 楽器の音 選択モード 鍵盤 画面鍵盤 MIDI 音を確かめる', score: 'band', piano: true, done: '選択モードで弾いた音は、楽譜には入りません。安心して試せます。',
+    steps: [{ t: 'チェロの段の小節を選びます', m: '選択モードのまま、{tap}するだけです。', at: { meas: [0, 0, 2] }, done: (a) => a.state.sel?.kind === 'range' && a.livePart().inst === 'cello' },
+      { t: '鍵盤を弾くと、チェロの音で鳴ります', m: '押しているあいだ、音がのびます。MIDI キーボードでも同じです。', at: 'key:55', prep: (a) => { a.lastLive = null; }, done: (a) => a.lastLive === 'cello' },
+      { t: '今度は、フルートの音符を選びます', m: '', at: { note: [0, 0, null, 0, 0] }, done: (a) => a.state.sel?.kind === 'event' && a.livePart().inst === 'flute' }, { t: 'もう一度弾くと、フルートの音です', m: '次の音を考えるときに、その楽器でどう聞こえるかを確かめられます。', at: 'key:72', prep: (a) => { a.lastLive = null; }, done: (a) => a.lastLive === 'flute' }] },
   { id: 'hyperscribe', ch: 'input', title: 'メトロノームに合わせて弾いて、楽譜にする', desc: '普通に弾くだけで、長さも聞き取って楽譜にします（リアルタイム入力）。', kw: '録音 リアルタイム 弾いて 自動 HyperScribe 記録', score: 'blank', done: '画面鍵盤でも MIDI キーボードでも使えます。',
     steps: [{ t: '赤い丸のボタンを{tap}します', m: '「再生」タブの「リアルタイム入力」でも同じです。', at: ['#btnRec', 'cmd:hs'], done: D.dlg('リアルタイム入力') }, S.pick('#hsG', '2', '細かさを選びます', '「8分音符」にすると、弾いたリズムが8分音符のマス目にそろいます。ゆっくりの曲は、これがきれいです。'),
       S.pick('#hsT', '75', 'テンポを少しゆっくりにもできます', '弾きにくいときは、ゆっくり弾いても大丈夫。楽譜のテンポは変わりません。'), S.info('「録音開始」を押すと、カウントのあとに録音が始まります', '弾き終わったら、もう一度赤い丸（またはスペースキー）で止めると楽譜になります。', 'txt:● 録音開始'), S.btn('キャンセル', '今は練習なので、閉じておきます', '', D.noDlg)] },
@@ -75,8 +79,17 @@ export const MORE_LESSONS = [
   { id: 'two-finger', ch: 'select', title: '2本指で、範囲をいっぺんに選ぶ', desc: 'iPad では、2本の指で同時にトンと押すと、そのあいだが選ばれます。', kw: '2本指 同時 2点 タップ iPad 範囲 指', score: 'melody', done: '小節の空いた所を押すと小節の範囲、音符の玉を押すと音符から音符までになります。',
     steps: [{ t: '2つの印を、2本の指で同時にトンと押します', m: 'マウスのときは、1つ目の小節からドラッグしてください。', at: { meas: [0] }, to: { meas: [2] }, act: { two: [{ meas: [0] }, { meas: [2] }] }, done: D.meas(0, 2) }, S.end('1小節目から3小節目までが選ばれました', '2本の指を動かすと、いつもどおり画面の移動と拡大になります。')] },
   { id: 'lasso', ch: 'select', title: '投げ縄で囲んで選ぶ', desc: 'ぐるっと囲むと、中にある音符・記号・小節を全部まとめて選べます。', kw: '投げ縄 なげなわ 囲む まとめて ラッソ 選択', score: 'marked', done: '音符も、強弱も、歌詞も、小節も、囲めば何でも選べます。',
-    steps: [S.cmd('lasso', '「投げ縄」を{tap}します', '{key:lasso}', (a) => a.lasso.on), { t: '選びたいものを、ぐるっと囲みます', m: 'なぞっている間、選ばれるものに色が付きます。1周して離してください。', at: N(0, 0), to: N(0, 1), act: { lasso: [N(0, 0), N(0, 1)] }, done: D.lasso },
-      S.info('できることが、上に並びました', '移動・複製・切り取り・コピー・消す。「足す」を押すと、続けて別の所も囲めます。', '.lbar'), S.btn('消す', 'ためしに「消す」を{tap}します', '囲んだ音符が休符になります。', D.changed), S.cmd('lasso', '終わったら、もう一度押して投げ縄をやめます', '', (a) => !a.lasso.on)] },
+    steps: [S.cmd('lasso', 'いちばん左の「投げ縄」を{tap}します', '「選択」「投げ縄」「入力」のどれか1つに切り替わります。{key:lasso}', (a) => a.lasso.on), { t: '選びたいものを、ぐるっと囲みます', m: 'なぞっている間、選ばれるものに色が付きます。1周して離してください。', at: N(0, 0), to: N(0, 1), act: { lasso: [N(0, 0), N(0, 1)] }, done: D.lasso },
+      S.info('できることが、上に並びました', '移動・複製・切り取り・コピー・消す。「足す」を押すと、続けて別の所も囲めます。「詳細」には、できることが全部入っています。', '.lbar'), S.btn('消す', 'ためしに「消す」を{tap}します', '囲んだ音符が休符になります。', D.changed), S.cmd('mode:select', '終わったら、「選択」に戻します', '', (a) => !a.lasso.on)] },
+  { id: 'lasso-quick', ch: 'select', title: '投げ縄に、すぐ切り替える', desc: '楽譜のすみの丸いボタンなら、どのタブを開いていても1回で切り替わります。切り替えずに、その場で1回だけ囲むこともできます。', kw: '投げ縄 切り替え すぐ 簡単 ボタン 右下 長押し なぞる Alt ショートカット', score: 'melody', opt: { notes: 'C4q C4q G4h A4q A4q G4h' }, tab: 'marks', done: '丸いボタンは、環境設定の「入力と操作」で左下に移したり、消したりできます。',
+    steps: [{ t: '楽譜のすみの、丸い「投げ縄」を{tap}します', m: '緑色になったら投げ縄です。{key:lasso}', at: '#lassoFab', done: (a) => a.lasso.on }, { t: '音符を囲みます', m: '', at: N(0, 0), to: N(0, 1), act: { lasso: [N(0, 0), N(0, 1)] }, done: D.lasso },
+      { t: 'もう一度{tap}すると、ふつうの選択に戻ります', m: '', at: '#lassoFab', done: (a) => !a.lasso.on },
+      { t: '切り替えなくても、{touch:長押しして、指を離さずにそのままなぞると|<kbd>Alt</kbd> を押しながらドラッグすると}囲めます', m: '{touch:長押しのメニューが出ても大丈夫。なぞり始めると消えます。|1回だけ囲みたいときに便利です。}', at: N(1, 0), to: N(1, 1), act: { lasso: [N(1, 0), N(1, 1)], quick: true }, prep: (a) => { a.state.sel = null; a.refreshOverlays(); a.updateUI(); }, done: (a) => D.lasso(a) && !a.lasso.on && a.selLoc()?.m === 1 }] },
+  { id: 'lasso-more', ch: 'select', title: '囲んだものに、いろいろなことをする（詳細）', desc: '音の高さ・スラーや強弱・音部記号・小節のことまで、囲んだもの全部にまとめて使えます。', kw: '投げ縄 詳細 メニュー まとめて 高さ スラー 強弱 タイ 移調 右クリック 長押し', score: 'melody', opt: { notes: 'C4q D4q E4q F4q G4q A4q B4q C5q' }, setup: (a) => a.lasso.toggle(true, true), done: '音符や記号のことは囲んだものだけに、小節のこと（調号・小節の挿入など）は、囲んだものが入っている小節に効きます。',
+    steps: [{ t: '音符を囲みます', m: '', at: N(0, 1), to: N(0, 3), act: { lasso: [N(0, 1), N(0, 3)] }, done: D.lasso }, { t: '「詳細」を{tap}します', m: '囲んだものを{hold}しても、同じメニューが出ます。', at: '.lbar [data-lb="more"]', done: D.menu },
+      S.menu('音の高さを変える', '「音の高さを変える」を選びます', '▸ が付いているものは、次の一覧が出ます。', () => !!document.querySelector('.menu')?.textContent.includes('オクターブ上げる')), S.menu('1オクターブ上げる', '「1オクターブ上げる」を選びます', '囲んだ音符だけが、全部いっしょに上がります。', D.changed),
+      { t: '選んだままなので、続けてもう1つ。「詳細」を{tap}します', m: '', at: '.lbar [data-lb="more"]', done: D.menu }, S.menu('スラー', '「スラー（囲んだ範囲）」を選びます', '', (a) => spans(a, 'slur').length > 0),
+      S.end('囲んだ音符に、スラーが付きました', '強弱・歌詞・タイ・移調・くり返しなども、同じように「詳細」から選べます。')] },
   { id: 'lasso-move', ch: 'select', title: '囲んだものを、引っぱって動かす・複製する', desc: '投げ縄で選んだものは、そのままつかんで別の場所へ動かせます。', kw: '移動 複製 ドラッグ 動かす 投げ縄 引っ張る コピー', score: 'melody', opt: { notes: 'C4q C4q G4h A4q A4q G4h' }, setup: (a) => a.lasso.toggle(true), done: '離す前に、入る場所がうすく見えるので、確かめながら動かせます。',
     steps: [{ t: '動かしたい音符を囲みます', m: '', at: N(0, 0), to: N(0, 2), act: { lasso: [N(0, 0), N(0, 2)] }, done: D.lasso }, { t: '「複製」を押したまま、3小節目まで引っぱります', m: 'うすく見えている所に、同じものが入ります。それを見ながら、離す場所を決めてください。「移動」なら、元の場所からは消えます。', at: '.lbar [data-lb="dup"]', to: P(2, 0, 'B4'), act: { drag: ['.lbar [data-lb="dup"]', P(2, 0, 'B4')], cap: true }, done: (a) => count(a, 2) + count(a, 3) > 0 },
       S.end('複製できました', '「複製」を1回だけ押して、置きたい所を{tap}してもできます。引っぱりにくいときに便利です。')] },

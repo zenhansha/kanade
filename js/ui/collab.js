@@ -158,7 +158,7 @@ export class Collab {
     const a = this.app, st = a.state, sc = a.score, M = (m) => sc.measures[m]?.cid, P = (p) => sc.parts[p]?.id, R = (r) => { const x = a.L?.rows[r]; return x ? [P(x.p), x.s] : null; };
     if (st.mode === 'input') return { k: 'in', m: M(st.caret.m), r: [P(st.caret.p), st.caret.s], t: st.caret.t };
     if (st.sel?.kind === 'range') return { k: 'rng', m: M(st.sel.m1), m2: M(st.sel.m2), r: R(st.sel.r1), r2: R(st.sel.r2) };
-    const ids = st.sel?.kind === 'event' ? (st.sel.to ? a.eventSpanIds(st.sel.id, st.sel.to) : [st.sel.id]).slice(0, 60) : []; if (!ids.length) return { k: 'no', m: M(a.focusMeasure()) };
+    const ids = st.sel?.kind === 'event' ? (st.sel.to ? a.eventSpanIds(st.sel.id, st.sel.to) : [st.sel.id]).slice(0, 60) : st.sel?.kind === 'lasso' ? a.lasso.ids().slice(0, 60) : []; if (!ids.length) return { k: 'no', m: M(a.focusMeasure()) };
     return { k: 'ev', m: M(a.L?.evGeom[ids[0]]?.m), ids };
   }
   tell() { if (this.on && !this.demo) this.s.presence(this.where()); }

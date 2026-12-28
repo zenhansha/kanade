@@ -217,7 +217,7 @@ svg.page .next text { stroke: none !important; }
 .pk-bar button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .pk-bar .gsvg { height: 26px; }
 .pk-ico { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.pk-gap { flex: 1; }
+.pk-gap { flex: 1; min-width: 0; height: 42px; overflow: hidden; display: grid; place-items: center; text-align: center; font-size: 12px; line-height: 1.15; overflow-wrap: anywhere; color: var(--muted); }
 .pk-main { flex: 1; min-height: 0; display: flex; align-items: stretch; gap: 6px; }
 .pk-side button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 #piano[hidden] { display: none; }
@@ -331,7 +331,7 @@ body.inl-open #toast { bottom: auto; top: 58px; } /* 入力中は楽譜を隠さ
 @media print {
   @page { size: A4; margin: 0; }
   html, body { background: #fff; height: auto; }
-  #topbar, #piano, #statusbar, #toast, #modalRoot, .ov, .inl, .inl-bar, #sidePanel, #home { display: none !important; }
+  #topbar, #piano, #statusbar, #toast, #modalRoot, .lfab, .ptime, .lbar, .ov, .inl, .inl-bar, #sidePanel, #home { display: none !important; }
   #work { display: block; }
   #app { position: static; padding: 0; }
   #scroller { overflow: visible; }
@@ -684,6 +684,34 @@ svg.page .lcand text { stroke: none !important; }
 .lbar .lb-drag { background: var(--accent-soft); color: var(--accent); font-weight: 650; cursor: grab; touch-action: none; }
 .lbar .lb-drag.active { background: var(--accent); color: var(--accent-ink); cursor: grabbing; }
 .lbar .lb-x { min-width: 36px; }
+.lbar .lb-more { border: 1px solid var(--line); font-weight: 650; }
+/* スマホ：ボタンを詰めて、画面の幅に入れる */
+@media (max-width: 480px) { .lbar { gap: 0; padding: 3px; } .lbar button { min-width: 43px; padding: 0 1px; font-size: 10.5px; } .lbar .lb-x { min-width: 32px; } }
+/* 選択・投げ縄・入力 の切り替え */
+.mode-switch button.on.las { background: #2f9e44; color: #fff; }
+/* いつでも押せる投げ縄ボタン（楽譜のすみ） */
+.lfab { position: absolute; right: 20px; bottom: 14px; z-index: 15; width: 56px; height: 56px; border-radius: 50%; border: 1px solid var(--line); background: var(--chrome); color: var(--text); opacity: .9; box-shadow: 0 3px 14px rgba(0,0,0,.2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; font-size: 10px; font-weight: 650; line-height: 1.2; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.lfab .lsvg { width: 25px; height: 25px; }
+.lfab[hidden] { display: none; }
+.lfab.left { right: auto; left: 14px; }
+.lfab:hover { opacity: 1; border-color: var(--accent); }
+.lfab.on { background: #2f9e44; border-color: #2f9e44; color: #fff; opacity: 1; }
+@media (min-width: 901px) { body.panel-open .lfab:not(.left), body.panel-open .ptime.right { right: 320px; } }
+/* 再生中の時間 */
+.ptime { position: absolute; left: 14px; bottom: 14px; z-index: 15; height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--line); background: var(--chrome); color: var(--text); opacity: .94; box-shadow: 0 3px 14px rgba(0,0,0,.2); font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.ptime[hidden] { display: none; }
+.ptime.right { left: auto; right: 20px; }
+@media (max-width: 480px) { .ptime { left: 10px; bottom: 10px; height: 36px; font-size: 16px; } .ptime.right { left: auto; right: 10px; } }
+@media (max-width: 480px) { .lfab { width: 50px; height: 50px; right: 10px; bottom: 10px; } .lfab.left { left: 10px; } }
+/* 項目の多いメニュー：広い画面では2列 */
+.menu.wide { min-width: 0; }
+.menu.wide .mcols > button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 18px; text-align: left; border: 0; background: transparent; padding: 9px 12px; border-radius: 8px; cursor: pointer; color: var(--text); font-size: 14px; }
+.menu.wide .mcols > button:hover { background: var(--accent-soft); }
+.menu.wide .mcols > button kbd { font-family: inherit; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.menu.wide .mh { break-after: avoid; }
+@media (min-width: 700px) { .menu.wide .mcols { columns: 2; column-gap: 8px; width: min(700px, calc(100vw - 40px)); } .menu.wide .mcols > button { break-inside: avoid; } }
+@media (min-width: 1080px) { .menu.wide .mcols { columns: 3; width: min(1010px, calc(100vw - 40px)); } }
+@media (hover: hover) and (pointer: fine) { .menu.wide .mcols > button { padding: 7px 12px; } }
 .lbar .lb-msg { padding: 0 10px; font-weight: 650; color: var(--accent); font-size: 13.5px; }
 .lprev { position: fixed; inset: 0; pointer-events: none; z-index: 70; }
 .lprev[hidden] { display: none; }
@@ -704,7 +732,8 @@ svg.page .lcand text { stroke: none !important; }
 /* スマホ：1段目に入りきらないものは、リボンの中のボタンを使う（録音・テンポ・全画面） */
 @media (max-width: 600px) { .tbar > .sep, .tbar > .qat, .tbar #btnRec, .tbar #btnTempo, .tbar #btnFull { display: none; } .tbar .brand { max-width: 24vw; } .rt { padding: 0 9px; } }
 /* 画面鍵盤の上の帯：せまい画面では横にすべらせる（右のほうのボタンが押せなくならないように） */
-@media (max-width: 760px) { .pk-bar { overflow-x: auto; scrollbar-width: none; justify-content: flex-start; } .pk-bar > * { flex: none; } .pk-bar::-webkit-scrollbar { display: none; } }
+@media (max-width: 860px) { .pk-bar button { width: 42px; } .pk-gap { font-size: 11px; } }
+@media (max-width: 760px) { .pk-bar { overflow-x: auto; scrollbar-width: none; justify-content: flex-start; } .pk-bar > * { flex: none; } .pk-gap { display: none; } .pk-bar::-webkit-scrollbar { display: none; } }
 /* 音楽記号の文字は、見えない箱が上下にとても長い。そのままだと、上のボタンを押したつもりで、1つ下の段の記号が押されてしまう
    → 絵や文字そのものは押す相手にしないで、ボタンの四角だけを当たりにする */
 button .mg, button .gsvg, button .mt, button svg, button i, button small, button kbd, .tiles button > *, .rpanel button > *, .pk-bar button > * { pointer-events: none; }

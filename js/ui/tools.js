@@ -27,30 +27,35 @@ export class Tools {
   }
 
   // ───────── 範囲 ─────────
-  // 一括編集の対象：小節の範囲選択。なければ選んでいる音符の小節。それもなければ全体
-  range(needSel = false) {
+  // 一括編集の対象：小節の範囲選択。投げ縄なら囲んだものだけ（whole = true なら、それが入っている小節）。
+  // なければ選んでいる音符の小節。それもなければ全体
+  range(needSel = false, whole = false) {
     const a = this.app, sel = a.state.sel;
-    if (sel?.kind === 'range') return a.rangeStaves(sel);
+    if (sel?.kind === 'lasso' && !whole) return a.lasso.range();
+    if (a.measSel()) return a.rangeStaves(a.measSel());
     const loc = a.selLoc();
     if (loc && sel?.kind === 'event') return { m1: loc.m, m2: loc.m, staves: [[loc.p, loc.s]] };
     if (needSel) return null;
     return { m1: 0, m2: a.score.measures.length - 1, staves: a.L.rows.map(r => [r.p, r.s]) };
   }
   rangeLabel(rg) {
+    if (rg.only) return `囲んだ所（${this.app.lasso.summary()}）`;
     const n = rg.staves.length;
     return `${this.app.mname(rg.m1, rg.m2)}・${n}段`;
   }
-  mass(label, fn, needSel = false) {
-    const rg = this.range(needSel);
+  mass(label, fn, needSel = false, whole = false) {
+    const rg = this.range(needSel, whole);
     if (!rg) return this.app.toast('先に小節を選んでください（ドラッグ / 小節の空きをタップ）');
     let r;
+    const name = this.rangeLabel(rg);
     this.app.edit(label, () => { r = fn(rg); if (r === false) return false; });
     if (r === false) this.app.toast('この範囲ではできません');
-    else this.app.toast(`${label}：${this.rangeLabel(rg)}`);
+    else this.app.toast(`${label}：${name}`);
     return r;
   }
 
   massItems() {
+    const lasso = this.app.state.sel?.kind === 'lasso';
     return [
       { label: '移調…', run: () => this.transpose() },
       { label: '音価を2倍に（拡大）', run: () => this.mass('音価を2倍', rg => M.scaleDurations(this.app.score, rg, 2)) },
@@ -59,8 +64,9 @@ export class Tools {
       { label: 'アーティキュレーションをまとめて付ける…', run: () => this.articAll() },
       { label: '項目を選んで消去…', run: () => this.clearItems() },
       { label: '異名同音を書き換え（♯ ⇔ ♭）', run: () => this.mass('異名同音の書き換え', rg => M.respell(this.app.score, rg)) },
-      { label: 'エクスプロード（和音を下の譜表へ分ける）', run: () => this.mass('エクスプロード', rg => (M.explode(this.app.score, rg, this.app.L.rows) ? true : false), true) },
-      { label: 'インプロード（選んだ譜表を1段の和音に）', run: () => this.mass('インプロード', rg => M.implode(this.app.score, rg), true) },
+      // 小節ごとに働くもの（投げ縄のときは、囲んだものが入っている小節をまるごと）
+      { label: `エクスプロード（${lasso ? '小節ごと。' : ''}和音を下の譜表へ分ける）`, run: () => this.mass('エクスプロード', rg => (M.explode(this.app.score, rg, this.app.L.rows) ? true : false), true, true) },
+      { label: `インプロード（${lasso ? '小節ごと。' : ''}選んだ譜表を1段の和音に）`, run: () => this.mass('インプロード', rg => M.implode(this.app.score, rg), true, true) },
     ];
   }
 
@@ -72,7 +78,7 @@ export class Tools {
         <div class="row"><label class="field"><span>方向</span><select id="tpD"><option value="1">上へ</option><option value="-1">下へ</option></select></label>
         <label class="field"><span>音程</span><select id="tpI">${INTERVALS.map((x, i) => `<option value="${i}"${i === 1 ? ' selected' : ''}>${x[0]}</option>`).join('')}</select></label></div>
         <div class="row"><label class="field"><span>さらにオクターブ</span><select id="tpO"><option value="0">なし</option><option value="1">＋1オクターブ</option><option value="2">＋2オクターブ</option></select></label></div>
-        <label class="ck"><input type="checkbox" id="tpK"><span>調号も変える（範囲が曲全体や区切りのよいところのとき）</span></label>
+        <label class="ck"${rg.only ? ' style="display:none"' : ''}><input type="checkbox" id="tpK"><span>調号も変える（範囲が曲全体や区切りのよいところのとき）</span></label>
         <label class="ck"><input type="checkbox" id="tpC" checked><span>コードネームも移調する</span></label>`,
       buttons: [{ label: 'キャンセル' }, { label: '移調', cls: 'primary', onClick: (bd) => {
         const q = (s) => bd.querySelector(s);
@@ -243,8 +249,8 @@ export class Tools {
 
   // ───────── 伴奏の自動生成・コードの推定 ─────────
   accRange() {
-    const a = this.app, s = a.state.sel;
-    return s?.kind === 'range' ? { m1: s.m1, m2: s.m2 } : { m1: 0, m2: a.score.measures.length - 1 };
+    const a = this.app, s = a.measSel();
+    return s ? { m1: s.m1, m2: s.m2 } : { m1: 0, m2: a.score.measures.length - 1 };
   }
   accompany() {
     const a = this.app;

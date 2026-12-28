@@ -38,6 +38,38 @@ const TIMBRE = {
   pipe: { h: [1, 0.25, 0.08, 0.03], a: 0.05, d: 0.1, s: 0.85, r: 0.12, lp: 6000 },
 };
 
+// はじいたり、たたいたりする楽器（離しても、しばらく響く）。ピチカート・ハープ・ティンパニは strings に入っている
+const rings = (program) => !!TIMBRE[family(program)].decay || (program >= 45 && program <= 47);
+
+// のばす楽器の録音は3秒ほどで急に終わる。それより長くのばせるように、終わりの所を「1秒あたりの続き」へなめらかにつなぐ。
+// chs = 音の波（左右）。終わりの部分を書きかえて、くり返す範囲（サンプル数）を返す
+export function makeLoop(chs, rate) {
+  const d = chs[0], end = d.length - Math.round(0.05 * rate), X = Math.round(0.05 * rate), from = Math.round(1 * rate);
+  if (end - from < 0.8 * rate) return null;
+  // 波の形がいちばん合う戻り先を探す（合わない所につなぐと、つなぎ目で音がへこむ）
+  const W = X, step = 4;
+  let best = from, bc = -2, e2 = 0;
+  for (let i = 1; i <= W; i += step) e2 += d[end - i] ** 2;
+  for (let s = from; s < from + 0.04 * rate; s++) {
+    let xy = 0, y2 = 0;
+    for (let i = 1; i <= W; i += step) { const y = d[s - i]; xy += d[end - i] * y; y2 += y * y; }
+    const c = xy / Math.sqrt(e2 * y2 + 1e-20);
+    if (c > bc) { bc = c; best = s; }
+  }
+  for (const ch of chs) for (let i = 0; i < X; i++) {
+    const th = (i / X) * Math.PI / 2, a = Math.cos(th), b = Math.sin(th), k = Math.sqrt(1 + 2 * a * b * Math.max(0, bc)); // k：重なりで音が大きくならないように
+    ch[end - X + i] = (ch[end - X + i] * a + ch[best - X + i] * b) / k;
+  }
+  return { start: best, end };
+}
+// 音源によっては、音域の外の鍵が無音のまま入っている
+const isSilent = (buf) => { const d = buf.getChannelData(0); for (let i = 0; i < d.length; i += 7) if (Math.abs(d[i]) > 0.0005) return false; return true; };
+// いちばん近い、録音のある鍵（2オクターブまで）
+function nearKey(smp, midi) {
+  for (let d = 0; d <= 24; d++) { if (smp[midi - d]) return midi - d; if (smp[midi + d]) return midi + d; }
+  return null;
+}
+
 // なめらかな頭打ち（割れ止め）。先読みがないので、聞こえる遅れを増やさない。小さい音にはまったく触らない
 function softClipCurve() {
   const n = 8193, c = new Float32Array(n);
@@ -48,6 +80,8 @@ function softClipCurve() {
   return c;
 }
 const RES_LEVEL = 0.028;  // ペダルの共鳴の大きさ
+const TAP_LEN = 0.3;      // 鍵盤を軽くたたいたときも、これだけは鳴らす（秒。のびる楽器）
+const MAX_HOLD = 30;      // 離した合図が届かなくても、ここで止める（秒）
 const SAMPLE_GAIN = 3.4;  // GM 音源の録音はとても小さい（-26 dB ほど）ので、ピアノやドラムとそろえる
 const MAX_PIANO = 90;   // 同時に鳴らすピアノの音の数（超えたら古い音から静かに止める）
 
@@ -169,8 +203,10 @@ export class Synth {
           const bin = atob(b64);
           const buf = new Uint8Array(bin.length);
           for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
-          out[midi] = await new Promise((ok, ng) => this.ctx.decodeAudioData(buf.buffer, ok, ng));
-          out[midi].onset = findOnset(out[midi]);
+          const a = await new Promise((ok, ng) => this.ctx.decodeAudioData(buf.buffer, ok, ng));
+          if (isSilent(a)) return;
+          a.onset = findOnset(a);
+          out[midi] = a;
         }));
         this.samples[sfName] = out;
         return true;
@@ -202,9 +238,9 @@ export class Synth {
       const v = this.playPiano(midi, t0, dur, vel, ped, hold);
       if (v) return v;
     }
-    const smp = sf && this.samples[sf];
-    if (smp && smp[midi]) return this.playSample(smp[midi], t0, dur, vel, program);
-    return this.playSynth(midi, program, t0, dur, vel);
+    const smp = sf && this.samples[sf], k = smp ? nearKey(smp, midi) : null;
+    if (k != null) return this.playSample(smp[k], t0, dur, vel, program, hold, 2 ** ((midi - k) / 12));
+    return this.playSynth(midi, program, t0, dur, vel, hold);
   }
 
   // ───────── ピアノ ─────────
@@ -285,23 +321,28 @@ export class Synth {
     src.start(t, s.onset);
     this.track(src, g);
   }
-  // 鍵盤を押しているあいだ鳴らす（MIDI キーボード・画面鍵盤）。ピアノ以外は決まった長さで鳴る
+  // 鍵盤を押しているあいだ鳴らす（MIDI キーボード・画面鍵盤）
   noteOn(key, o) {
+    // 同じ鍵の前の音が残っていたら止める（ピアノは playPiano がハンマーで止める）
+    for (const v of [this.held.get(key), ...this.sustained]) if (v && v.key === key && !v.piano) { this.voiceOff(v, this.ctx.currentTime); this.sustained.delete(v); }
     const v = this.play({ ...o, hold: true, ped: this.sustain });
-    if (v?.piano) this.held.set(key, v);
+    if (!v) return;
+    v.key = key;
+    this.held.set(key, v);
   }
+  voiceOff(v, at) { if (v.piano) this.pianoOff(v, at); else v.release?.(at); }
   noteOff(key) {
     const v = this.held.get(key);
     if (!v) return;
     this.held.delete(key);
-    if (this.sustain) this.sustained.add(v); else this.pianoOff(v, this.ctx.currentTime);
+    if (this.sustain) this.sustained.add(v); else this.voiceOff(v, this.ctx.currentTime);
   }
   setSustain(on) {
     if (on === this.sustain) return;
     this.sustain = on;
     if (!this.ctx) return;
     this.pedal(on ? 'down' : 'up');
-    if (!on) { for (const v of this.sustained) this.pianoOff(v, this.ctx.currentTime); this.sustained.clear(); }
+    if (!on) { for (const v of this.sustained) this.voiceOff(v, this.ctx.currentTime); this.sustained.clear(); }
   }
 
   // ミキサー：パート ch の音量（0〜1）と左右（-1〜1）
@@ -376,26 +417,40 @@ export class Synth {
     }
   }
 
-  playSample(buf, t0, dur, vel, program) {
+  // hold = 長さを決めずに鳴らし、戻り値の release(時刻) で止める
+  playSample(buf, t0, dur, vel, program, hold, rate = 1) {
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
+    if (!rings(program) && (hold || (buf.onset || 0) + (dur + 0.2) * rate > buf.duration)) {
+      if (buf.loop === undefined) buf.loop = makeLoop(Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i)), buf.sampleRate);
+      if (buf.loop) { src.loop = true; src.loopStart = buf.loop.start / buf.sampleRate; src.loopEnd = buf.loop.end / buf.sampleRate; }
+    }
     src.buffer = buf;
+    src.playbackRate.value = rate;
     const g = ctx.createGain();
     const fam = family(program);
     const sustained = !TIMBRE[fam].decay;
     const rel = sustained ? 0.12 : 0.3;
-    const end = t0 + Math.max(0.05, dur);
     g.gain.setValueAtTime(0, t0);
     g.gain.linearRampToValueAtTime(vel * SAMPLE_GAIN, t0 + 0.002);
-    g.gain.setValueAtTime(vel * SAMPLE_GAIN, end);
-    g.gain.exponentialRampToValueAtTime(0.0008, end + rel);
+    const off = (end) => {
+      g.gain.setValueAtTime(vel * SAMPLE_GAIN, end);
+      g.gain.exponentialRampToValueAtTime(0.0008, end + rel);
+      src.stop(end + rel + 0.05);
+    };
     src.connect(g).connect(this.out || this.master);
     src.start(t0, buf.onset || 0);
-    src.stop(end + rel + 0.05);
-    this.track(src, g);
+    if (hold) src.stop(t0 + MAX_HOLD);
+    return this.holdable(this.track(src, g), off, t0, dur, hold, program);
+  }
+  // 押しているあいだ鳴る音は、離したときに off を呼ぶ。軽くたたいただけでも聞こえるように、少しは鳴らす
+  holdable(v, off, t0, dur, hold, program) {
+    if (!hold) { off(t0 + Math.max(0.05, dur)); return v; }
+    v.release = (at) => { v.release = null; off(Math.max(at, t0 + (rings(program) ? dur : TAP_LEN))); };
+    return v;
   }
 
-  playSynth(midi, program, t0, dur, vel) {
+  playSynth(midi, program, t0, dur, vel, hold) {
     const ctx = this.ctx;
     const fam = family(program);
     const T = TIMBRE[fam];
@@ -409,25 +464,29 @@ export class Synth {
     lp.Q.value = 0.4;
     const g = ctx.createGain();
     const peak = vel * 0.32 * Math.min(1, 300 / Math.max(120, freq) + 0.35);
-    const end = t0 + Math.max(0.05, dur);
+    let off;
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(peak, t0 + T.a);
     if (T.decay) {
       // 減衰する楽器：鍵盤を押している間も音は小さくなっていく
       const dd = T.d * Math.max(0.35, 1.4 - (midi - 48) / 48);
       g.gain.setTargetAtTime(peak * 0.0001 + 0.0001, t0 + T.a, dd / 3);
-      g.gain.cancelScheduledValues(end);
-      g.gain.setTargetAtTime(0.0001, end, T.r / 3);
+      off = (end) => {
+        g.gain.cancelScheduledValues(end);
+        g.gain.setTargetAtTime(0.0001, end, T.r / 3);
+      };
       if (fam === 'piano' || fam === 'guitar') lp.frequency.setTargetAtTime(Math.min(1400 + freq, 8000), t0, 0.5);
     } else {
       g.gain.setTargetAtTime(peak * T.s, t0 + T.a, T.d / 3);
-      g.gain.setValueAtTime(peak * T.s, end);
-      g.gain.setTargetAtTime(0.0001, end, T.r / 3);
+      off = (end) => {
+        g.gain.setValueAtTime(peak * T.s, end);
+        g.gain.setTargetAtTime(0.0001, end, T.r / 3);
+      };
     }
     osc.connect(lp).connect(g).connect(this.out || this.master);
     osc.start(t0);
-    osc.stop(end + T.r * 2 + 0.1);
-    this.track(osc, g);
+    if (hold) osc.stop(t0 + MAX_HOLD);
+    return this.holdable(this.track(osc, g), (end) => { off(end); osc.stop(end + T.r * 2 + 0.1); }, t0, dur, hold, program);
   }
 
   track(src, g) {

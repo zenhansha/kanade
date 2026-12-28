@@ -104,7 +104,8 @@ export function buildTabs(app) {
         { id: 'copy', ja: 'コピー', title: 'コピー（Ctrl+C）', icon: I.copy, size: 'sm', run: () => a.copy(false) },
         { id: 'paste', ja: '貼り付け', title: '貼り付け（Ctrl+V）', icon: I.paste, size: 'sm', run: () => a.paste(), dis: () => !a.clip },
         { id: 'selAll', ja: 'すべて選択', title: 'すべて選択（Ctrl+A）', icon: I.selall, size: 'sm', run: () => a.selectAll() },
-        { id: 'lasso', ja: '投げ縄', title: '投げ縄：音符・記号・小節など、囲んだものを全部選ぶ → つかんで引っぱるか、出てくるボタンで移動・複製・切り取り・コピー（Shift+L）', icon: I.lasso, size: 'sm', run: () => a.lasso.toggle(), on: () => a.lasso.on },
+        // ボタンは「モード」の中（選択・投げ縄・入力）。ここは検索とクイックアクセス用
+        { id: 'lasso', hid: true, ja: '投げ縄', title: '投げ縄：音符・記号・小節など、囲んだものを全部選ぶ → つかんで引っぱるか、出てくるボタンで移動・複製・切り取り・コピー・詳細（Q）', icon: I.lasso, size: 'sm', run: () => a.lasso.toggle(), on: () => a.lasso.on },
         { id: 'extend', ja: '範囲', title: '範囲を選ぶ：今の選択から、次にタップした音符・小節まで（Shift+クリックと同じ）', icon: I.range, size: 'sm', run: () => a.startExtend(), on: () => !!st().extend },
         { id: 'piano', ja: '鍵盤', title: '画面鍵盤の表示／非表示', icon: I.piano, size: 'sm', run: () => a.piano.toggle(), on: () => !a.piano.el.hidden },
       ] },
@@ -153,7 +154,7 @@ export function buildTabs(app) {
         { id: 'pageB', ja: '改ページ', title: 'この小節の後で改ページ', icon: I.pageB, size: 'mid', run: () => symbolById('lay:page').run(a) },
         { id: 'prevS', ja: '前の段へ', title: 'この段の最初の小節を前の段へ', icon: I.prev, size: 'mid', run: () => tools().moveSystem(a.targetMeasure(), -1) },
         { id: 'nextS', ja: '次の段へ', title: 'この段の最後の小節を次の段へ', icon: I.next, size: 'mid', run: () => tools().moveSystem(a.targetMeasure(), 1) },
-        { id: 'lockS', ja: '1段にまとめる', title: '選んだ小節を1段にまとめる', icon: I.lock, size: 'mid', run: () => { const s = a.state.sel; if (s?.kind === 'range' && s.m2 > s.m1) tools().lockSystem(s.m1, s.m2); else a.toast('1段にまとめる小節を範囲選択してください'); } },
+        { id: 'lockS', ja: '1段にまとめる', title: '選んだ小節を1段にまとめる', icon: I.lock, size: 'mid', run: () => { const s = a.measSel(); if (s && s.m2 > s.m1) tools().lockSystem(s.m1, s.m2); else a.toast('1段にまとめる小節を範囲選択してください'); } },
       ] },
       { ja: '表示する文字', items: [
         { id: 'mnum', ja: '小節番号', title: '小節番号の出し方', icon: I.num, size: 'mid', drop: true, menu: () => [['system', '段の頭だけ'], ['every', '毎小節'], ['n5', '5小節ごと'], ['n10', '10小節ごと'], ['none', '出さない']].map(([v, l]) => ({ label: `${(a.score.settings.measureNumbers || 'system') === v ? '✓ ' : ''}${l}`, run: () => a.edit('小節番号', () => { if (v === 'system') delete a.score.settings.measureNumbers; else a.score.settings.measureNumbers = v; }) })) },
@@ -403,7 +404,7 @@ export class Ribbon {
   // ▾ を押したとき：よく使う操作にチェックを付けて出し入れ（Word と同じ）
   qatMenu(anchor) {
     const L = prefs.get('qat');
-    const common = ['k:save', 'k:open', 'k:newScore', 'k:print', 'k:undo', 'k:redo', 'cut', 'copy', 'paste', 'playB', 'loop', 'click', 'transpose', 'insts', 'pageSetup', 'k:prefs', 'k:palette', 'k:piano', 'k:followToggle'];
+    const common = ['k:save', 'k:open', 'k:newScore', 'k:print', 'k:undo', 'k:redo', 'cut', 'copy', 'paste', 'lasso', 'playB', 'loop', 'click', 'transpose', 'insts', 'pageSetup', 'k:prefs', 'k:palette', 'k:piano', 'k:followToggle'];
     const toggle = (id) => { const l = prefs.get('qat'); const i = l.indexOf(id); if (i >= 0) l.splice(i, 1); else l.push(id); prefs.set('qat', l); };
     this.app.dialogs.menu(anchor, [{ head: 'クイックアクセスツールバー' },
       ...common.map(id => { const q = this.qatItem(id); return q && { label: (L.includes(id) ? '✓ ' : '') + q.ja, run: () => toggle(id) }; }).filter(Boolean),
@@ -447,7 +448,7 @@ export class Ribbon {
   }
 
   btnHtml(it) {
-    if (it.special === 'mode') return `<div class="mode-switch"><button data-cmd="mode:select" class="sel" title="選択モード（Esc）">${I.select}<span>選択</span></button><button data-cmd="mode:input" class="inp" title="入力モード（N）">${I.input}<span>入力</span></button></div>`;
+    if (it.special === 'mode') return `<div class="mode-switch"><button data-cmd="mode:select" class="sel" title="選択モード（Esc）">${I.select}<span>選択</span></button><button data-cmd="lasso" class="las" title="投げ縄（Q）：囲んだものを全部選ぶ">${I.lasso}<span>投げ縄</span></button><button data-cmd="mode:input" class="inp" title="入力モード（N）">${I.input}<span>入力</span></button></div>`;
     if (it.special === 'voices') return `<div class="voices">${[0, 1, 2, 3].map(v => `<button class="rb sm" data-cmd="voice:${v}" data-v="${v}" title="声部${v + 1}（Alt+${v + 1}）"><span class="ticon bold">${v + 1}</span></button>`).join('')}</div>`;
     if (it.special === 'speed') return `<label class="speed" title="再生の速さ"><span>速さ</span><input type="range" id="rbSpeed" min="40" max="150" step="5" value="${Math.round((this.app.speed || 1) * 100)}"><b id="rbSpeedL">${Math.round((this.app.speed || 1) * 100)}%</b></label>`;
     const cls = `rb ${it.size || 'mid'}${it.drop ? ' drop' : ''}${prefs.get('qat').includes(it.id) ? ' inqat' : ''}`;
@@ -455,7 +456,7 @@ export class Ribbon {
   }
   renderPanel() {
     const t = this.tabs.find(x => x.id === this.tab) || this.tabs[0];
-    this.panelEl.innerHTML = t.groups.map(gr => `<div class="rg"><div class="rg-items">${gr.items.map(it => this.btnHtml(it)).join('')}</div>${gr.ja ? `<div class="rg-l">${esc(gr.ja)}</div>` : ''}</div>`).join('');
+    this.panelEl.innerHTML = t.groups.map(gr => `<div class="rg"><div class="rg-items">${gr.items.filter(it => !it.hid).map(it => this.btnHtml(it)).join('')}</div>${gr.ja ? `<div class="rg-l">${esc(gr.ja)}</div>` : ''}</div>`).join('');
     this.panelEl.dataset.tab = t.id;
     this.update();
   }
@@ -467,7 +468,7 @@ export class Ribbon {
     a.synth.ensure();
     const id = b.dataset.cmd;
     const [k, v] = id.split(':');
-    if (k === 'mode') return a.setMode(v);
+    if (k === 'mode') { if (v === 'select' && a.lasso.on) a.lasso.toggle(false, true); return a.setMode(v); }
     if (k === 'voice') return a.setVoice(+v);
     const it = this.cmds[id];
     if (!it) return;
@@ -627,7 +628,7 @@ export class Ribbon {
       const id = btn.dataset.cmd;
       const [k, v] = id.split(':');
       let on = false, inputOn = false;
-      if (k === 'mode') on = st.mode === v;
+      if (k === 'mode') on = st.mode === v && !(v === 'select' && a.lasso?.on);
       else if (k === 'voice') on = st.voice === +v;
       else {
         const it = this.cmds[id];

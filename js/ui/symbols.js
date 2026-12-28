@@ -124,8 +124,8 @@ add('repeat', [
 ]);
 // カッコ（1番・2番）：選んだ小節の範囲の長さで
 function setEnding(a, n) {
-  const s = a.state.sel;
-  const m = s?.kind === 'range' ? s.m1 : a.targetMeasure(), len = s?.kind === 'range' ? s.m2 - s.m1 + 1 : 1;
+  const s = a.measSel();
+  const m = s ? s.m1 : a.targetMeasure(), len = s ? s.m2 - s.m1 + 1 : 1;
   let off = false, added = null;
   a.edit('カッコ', () => {
     const ms = a.score.measures[m];
@@ -135,8 +135,8 @@ function setEnding(a, n) {
 }
 // 選んだ小節を1番カッコ、すぐ後ろの同じ数の小節を2番カッコに。:| もいっしょに付ける
 export function setEndings12(a) {
-  const s = a.state.sel;
-  const m = s?.kind === 'range' ? s.m1 : a.targetMeasure(), len = s?.kind === 'range' ? s.m2 - s.m1 + 1 : 1;
+  const s = a.measSel();
+  const m = s ? s.m1 : a.targetMeasure(), len = s ? s.m2 - s.m1 + 1 : 1;
   a.edit('1番・2番カッコ', () => {
     const need = m + len * 2 - a.score.measures.length; // 2番カッコの分の小節がなければ足す
     if (need > 0) a.E.appendMeasures(a.score, need);
@@ -146,8 +146,7 @@ export function setEndings12(a) {
   a.toast(`${a.mname(m, m + len - 1)}が1番、その次が2番のカッコになりました（再生もこの順番）`, 3000);
 }
 function toggleMeas(a, key, which) {
-  const s = a.state.sel;
-  const m = which === 'first' ? (s?.kind === 'range' ? s.m1 : a.targetMeasure()) : a.barTarget();
+  const m = which === 'first' ? a.measSel()?.m1 ?? a.targetMeasure() : a.barTarget();
   a.edit(key, () => { const ms = a.score.measures[m]; if (ms[key]) delete ms[key]; else ms[key] = true; });
 }
 add('arp', [

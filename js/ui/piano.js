@@ -22,7 +22,7 @@ export class Piano {
         <button data-do="dot" title="付点"><span class="dotg">${glyphSvg('metNoteQuarterUp', 'rbg')}${glyphSvg('metAugmentationDot', 'rbg')}</span></button>
         <button data-do="rest" title="休符">${glyphSvg('restQuarter', 'rbg')}</button>
         <button data-do="tie" title="タイ">${ICON('M4 10c4 6 12 6 16 0')}</button>
-        <span class="pk-gap"></span>
+        <span class="pk-gap" title="鍵盤を弾いたときに鳴る楽器"></span>
         <button data-do="left" title="前へ">${ICON('m14 6-6 6 6 6')}</button>
         <button data-do="right" title="次へ">${ICON('m10 6 6 6-6 6')}</button>
         <button data-do="del" title="1つ前を消す">${ICON('M9 6h11v12H9l-5-6zM12 10l4 4M16 10l-4 4')}</button>
@@ -61,7 +61,7 @@ export class Piano {
       k.classList.add('down');
       const st = this.app.state;
       const rec = this.app.tools?.rec;
-      const heard = this.app.liveOn(midi, 90); // 何より先に鳴らす
+      const heard = this.app.liveOn(midi, 90, true); // 何より先に鳴らす
       if (this.app.live?.follow) this.app.live.followNote(midi, e.timeStamp);
       else if (rec?.active) { if (!rec.o?.hum) rec.noteOn(midi, 90, e.timeStamp); }
       else if (st.mode === 'input') {
@@ -103,6 +103,7 @@ export class Piano {
     this.el.querySelector('[data-do="dot"]').classList.toggle('on', !!st.dur.dots);
     this.el.querySelector('[data-do="rest"]').classList.toggle('on', inp && !!st.rest);
     this.chordBtn.classList.toggle('on', !!st.chord);
+    this.el.querySelector('.pk-gap').textContent = this.app.score && this.app.L ? this.app.livePart().name.replace(/（.*?）/g, '') + 'の音' : '';
     if (this.app.score) this.chord.update(this.keysEl);
   }
 

@@ -39,11 +39,13 @@ export class Dialogs {
     this.root.innerHTML = ''; this.closeMenu();
     if (f) f();
   }
-  menu(anchor, items) {
+  // wide：項目が多いとき、広い画面では2列に並べる
+  menu(anchor, items, { wide = false } = {}) {
     this.closeMenu();
     const m = document.createElement('div');
-    m.className = 'menu';
-    m.innerHTML = items.map((it, i) => it === '-' ? '<hr>' : it.head ? `<div class="mh">${it.head}</div>` : `<button data-i="${i}"${it.dis ? ' disabled' : ''}>${it.label}${it.kbd ? `<kbd>${it.kbd}</kbd>` : ''}</button>`).join('');
+    m.className = 'menu' + (wide ? ' wide' : '');
+    const html = items.map((it, i) => it === '-' ? '<hr>' : it.head ? `<div class="mh">${it.head}</div>` : `<button data-i="${i}"${it.dis ? ' disabled' : ''}>${it.label}${it.kbd ? `<kbd>${it.kbd}</kbd>` : ''}</button>`).join('');
+    m.innerHTML = wide ? `<div class="mcols">${html}</div>` : html;
     document.body.appendChild(m);
     this.placeMenu(m, anchor);
     m.onclick = (e) => { const b = e.target.closest('[data-i]'); if (!b) return; this.closeMenu(); items[+b.dataset.i].run(); };
@@ -193,7 +195,7 @@ export class Dialogs {
   // ── 小節メニュー ──
   measureMenu(anchor) {
     const a = this.app;
-    const m = a.targetMeasure();
+    const m = a.targetMeasure(), ms = a.measSel();
     this.menu(anchor, [
       { head: `${this.app.mname(m)}から` },
       { label: '拍子を変更…', run: () => this.timeSig() },
@@ -211,7 +213,7 @@ export class Dialogs {
       { label: (a.score.measures[m].pageBreak ? '✓ ' : '') + 'この小節の後で改ページ', run: () => a.edit('改ページ', () => { const x = a.score.measures[m]; x.pageBreak = !x.pageBreak; if (x.pageBreak) { x.sysBreak = true; delete x.keep; } else delete x.pageBreak; }) },
       { label: 'この段の最初の小節を前の段へ', run: () => a.tools.moveSystem(m, -1) },
       { label: 'この段の最後の小節を次の段へ', run: () => a.tools.moveSystem(m, 1) },
-      ...(a.state.sel?.kind === 'range' && a.state.sel.m2 > a.state.sel.m1 ? [{ label: `${this.app.mname(a.state.sel.m1, a.state.sel.m2)}を1段にまとめる`, run: () => a.tools.lockSystem(a.state.sel.m1, a.state.sel.m2) }] : []),
+      ...(ms && ms.m2 > ms.m1 ? [{ label: `${this.app.mname(ms.m1, ms.m2)}を1段にまとめる`, run: () => a.tools.lockSystem(ms.m1, ms.m2) }] : []),
       { label: 'この段の上を広げる / 狭める…', run: () => { const x = a.score.measures[a.L.systems[a.L.measures[m].sys].ms[0]]; const v = prompt('この段の上に足す間隔（譜線間隔。0 で元に戻す。マイナスで狭める）', x.sysSpace || 0); if (v != null && Number.isFinite(+v)) a.edit('段の間隔', () => { if (+v) x.sysSpace = +v; else delete x.sysSpace; }); } },
       { label: '小節線：' + ({ final: '終止線', double: '複縦線' }[a.score.measures[m].barline] || '通常') + ' → 切り替え', run: () => a.edit('小節線', () => { const ms = a.score.measures[m]; ms.barline = !ms.barline ? 'double' : ms.barline === 'double' ? 'final' : undefined; if (!ms.barline) delete ms.barline; }) },
     ]);
@@ -288,7 +290,7 @@ export class Dialogs {
     const where = (tt) => tt ? `${this.app.mname(m)}の${this.beatName(m, tt)}` : `${this.app.mname(m)}の頭`;
     const cur = clefAtTick(staff, m, t);
     this.open({
-      title: `音部記号（${a.score.parts[loc.p].name}）`, narrow: true,
+      title: `音部記号（${esc(a.score.parts[loc.p].name)}）`, narrow: true,
       body: `<p class="hint" id="clWhere" style="margin:0 0 10px">${where(t)}から変えます${t ? '（その音符の前に小さく付きます）' : ''}</p>
         <div class="chips" id="clCh">${Object.entries(CLEFS).filter(([k]) => k !== 'tab' && k !== 'percussion').map(([k, c]) => `<button class="chip${k === cur ? ' on' : ''}" data-c="${k}">${c.ja}</button>`).join('')}</div>
         ${t ? '<label class="ck" style="margin-top:10px"><input type="checkbox" id="clHead"><span>小節の頭から変える（小節線のすぐあと）</span></label>' : ''}`,
@@ -379,9 +381,9 @@ export class Dialogs {
 
   deleteMeasures() {
     const a = this.app;
-    const sel = a.state.sel;
-    const m1 = sel?.kind === 'range' ? sel.m1 : a.targetMeasure();
-    const m2 = sel?.kind === 'range' ? sel.m2 : m1;
+    const sel = a.measSel();
+    const m1 = sel ? sel.m1 : a.targetMeasure();
+    const m2 = sel ? sel.m2 : m1;
     if (a.prefs.get('confirmDelete') && !confirm(`${this.app.mname(m1, m2)}を、全パートから削除しますか？`)) return;
     const ok = a.edit('小節の削除', () => { if (!E.deleteMeasures(a.score, m1, m2)) return false; });
     if (ok === false) return a.toast('全部の小節は削除できません');
@@ -445,10 +447,10 @@ export class Dialogs {
   // 反復記号・カッコ・セーニョ/コーダ・D.C./D.S.（Finale の反復記号ツール）
   repeats(mi = null) {
     const a = this.app;
-    const sel = a.state.sel;
+    const sel = a.measSel();
     const m = mi ?? a.targetMeasure();
     const ms = a.score.measures[m];
-    const range = sel?.kind === 'range' && sel.m2 > sel.m1 && mi == null ? sel : null;
+    const range = sel && sel.m2 > sel.m1 && mi == null ? sel : null;
     const e = ms.ending || null;
     const chk = (id, on, label) => `<label class="ck"><input type="checkbox" id="${id}"${on ? ' checked' : ''}><span>${label}</span></label>`;
     this.open({

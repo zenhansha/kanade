@@ -509,6 +509,28 @@ export function makeTuplet(score, loc, n, type) {
   return evs[0].id;
 }
 
+// 並んでいる n 個の同じ長さの音符（休符も）が、そのまま n連符にできるか
+const TUP_NORMAL = { 3: 2, 4: 3, 5: 4, 6: 4, 7: 4, 9: 8 };
+function tupletRun(score, ids, n) {
+  const fs = ids.map(id => findEvent(score, id)).filter(Boolean).sort((x, y) => x.t - y.t);
+  const f0 = fs[0];
+  return TUP_NORMAL[n] && fs.length === n && fs.every((f, i) => f.p === f0.p && f.s === f0.s && f.v === f0.v && f.m === f0.m && f.i === f0.i + i
+    && f.ev.type === f0.ev.type && !f.ev.dots && !f.ev.tuplet && !f.ev.mr) ? fs : null;
+}
+export const canTupletize = (score, ids, n) => !!tupletRun(score, ids, n);
+// n連符にする（長さは縮むので、余った所は休符）。できなければ null
+export function tupletize(score, ids, n) {
+  const normal = TUP_NORMAL[n], fs = tupletRun(score, ids, n);
+  if (!fs) return null;
+  const f0 = fs[0];
+  const A = measureAttrs(score), voice = getVoice(score, f0.p, f0.s, f0.m, f0.v);
+  const one = dottedTicks(f0.ev.type, 0), tid = newId();
+  fs.forEach(f => (f.ev.tuplet = { id: tid, actual: n, normal }));
+  voice.splice(f0.i + n, 0, ...restEvents(f0.t + one * normal, f0.t + one * n, A[f0.m]));
+  normalizeVoice(score, A, f0.p, f0.s, f0.m, f0.v);
+  return ids;
+}
+
 // ───────── 小節の属性 ─────────
 export function setTime(score, m, time) {
   score.measures[m].time = { beats: time.beats, beatType: time.beatType, ...(time.symbol ? { symbol: time.symbol } : {}) };
