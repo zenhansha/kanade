@@ -214,7 +214,7 @@ export const COURSE_LESSONS = [
     steps: [
       { t: '家のボタンで、ホームを開きます', m: '', at: '#btnHome', done: (a) => a.home.visible },
       { t: '左の「書き出し」を{tap}します', m: '', at: 'nav:export', done: (a) => a.home.page === 'export' },
-      S.info('印刷と PDF は、ここです', '印刷の画面で「PDF に保存」を選ぶと、PDF になります。', '#home [data-act="exPdf"]'),
+      S.info('印刷と PDF は、ここです', '押すと見本が出て、紙に印刷するか、PDF にして保存・送るかを選べます。iPad は、出てくるメニューの「プリント」で印刷します。', '#home [data-act="exPdf"]'),
       S.info('ほかの楽譜アプリに送るなら MusicXML', 'Finale・MuseScore・Dorico などで開けます。', '#home [data-act="exXml"]'),
       S.info('音で渡すなら MIDI か WAV', 'MIDI は作曲ソフト用、WAV は普通の音声ファイルです。', '#home [data-act="exWav"]'),
       S.info('別の端末の KANADE に移すなら .kanade', '中身を全部そのまま残せます。iPad と PC の間の受け渡しにも使えます。', '#home [data-act="exKanade"]'),

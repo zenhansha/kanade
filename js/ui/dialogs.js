@@ -39,6 +39,16 @@ export class Dialogs {
     this.root.innerHTML = ''; this.closeMenu();
     if (f) f();
   }
+  // できあがったファイルを、もう一度押してもらって保存・送る（作るのに時間がかかると、iPad は共有メニューを出させてくれない）
+  tapAsk(label, go) {
+    return new Promise((done, ng) => {
+      let busy = false;
+      this.open({
+        title: 'できました', narrow: true, body: `<p>「${esc(label)}」ができました。下のボタンを押すと、保存や送る画面が出ます。</p>`, onClose: () => { if (!busy) done(false); },
+        buttons: [{ label: 'やめる' }, { label: '保存・送る', cls: 'primary', onClick: () => { busy = true; go().then(done, ng); } }],
+      });
+    });
+  }
   // wide：項目が多いとき、広い画面では2列に並べる
   menu(anchor, items, { wide = false } = {}) {
     this.closeMenu();

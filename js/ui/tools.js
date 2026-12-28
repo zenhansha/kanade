@@ -405,12 +405,10 @@ export class Tools {
     if (this.app.sandbox) return this.app.toast('練習用の楽譜なので、書き出しはしません（本番の楽譜では、ここでファイルができます）', 3000);
     const a = this.app;
     if (typeof OfflineAudioContext === 'undefined') return a.toast('このブラウザはオーディオの書き出しに対応していません');
-    a.toast('オーディオを作っています…（曲の長さによって数秒〜数十秒）', 60000);
     try {
       a.synth.ensure();
-      const blob = await renderWav(a.score, a.synth, Synth);
-      const r = await saveFile(a.fileBaseName() + '.wav', blob, 'wav');
-      a.toast(r && typeof r === 'object' ? `「${r.name}」に書き出しました` : 'WAV を書き出しました', 2600);
+      const r = await saveFile(a.fileBaseName() + '.wav', () => { a.toast('オーディオを作っています…（曲の長さによって数秒〜数十秒）', 60000); return renderWav(a.score, a.synth, Synth); }, 'wav');
+      a.toast(r === false ? '書き出しをやめました' : r && typeof r === 'object' ? `「${r.name}」に書き出しました` : 'WAV を書き出しました', 2600);
     } catch (e) { console.error(e); a.toast('書き出せませんでした：' + e.message, 3500); }
   }
 

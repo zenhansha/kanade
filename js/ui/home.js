@@ -229,7 +229,7 @@ export class Home {
       ${item('exXml', 'MusicXML', 'Finale・MuseScore・Dorico などほかの楽譜ソフトへ')}
       ${item('exMidi', 'MIDI ファイル（.mid）', 'DAW（Cubase・Logic・GarageBand など）へ。反復・強弱・表情込み')}
       ${item('exWav', 'オーディオ（.wav）', '演奏をまるごと音声ファイルに')}
-      ${item('exPdf', 'PDF / 印刷', '印刷の画面で「PDF に保存」を選びます')}
+      ${item('exPdf', 'PDF / 印刷', '紙に印刷するか、PDF にして保存・送る')}
       ${item('exPng', '画像（PNG）', 'ページごとの画像。SNS やメッセージに')}
       ${item('exSvg', 'SVG', '拡大してもきれいな図。資料づくりに')}
     </div>`;
@@ -310,7 +310,7 @@ export class Home {
       case 'noCloud': try { localStorage.setItem('kanade.noCloudCard', '1'); } catch (err) { /* 使えない環境 */ } return this.el.querySelector('.hm-cloud')?.remove();
       case 'save': await a.saveToFile(); return this.render();
       case 'saveAs': await a.saveToFile(true); return this.render();
-      case 'print': this.hide(); return a.print();
+      case 'print': return a.print();
       case 'close': this.canBack = false; this.page = 'home'; this.docs = await a.cloud.docs(); return this.render();
       case 'help': return a.learn.open('course');
       case 'ver': return this.verTap();
@@ -320,7 +320,7 @@ export class Home {
       case 'exXml': return a.exportXML();
       case 'exMidi': return a.tools.exportMidi();
       case 'exWav': return a.tools.exportWav();
-      case 'exPdf': this.hide(); return a.print();
+      case 'exPdf': return a.print();
       case 'exPng': return a.exportImage('png');
       case 'exSvg': return a.exportImage('svg');
     }

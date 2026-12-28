@@ -62,6 +62,7 @@ const PICK_TYPES = {
   midi: { description: 'MIDI ファイル', accept: { 'audio/midi': ['.mid', '.midi'] } },
   wav: { description: 'WAV オーディオ', accept: { 'audio/wav': ['.wav'] } },
   png: { description: 'PNG 画像', accept: { 'image/png': ['.png'] } },
+  pdf: { description: 'PDF', accept: { 'application/pdf': ['.pdf'] } },
   svg: { description: 'SVG 画像', accept: { 'image/svg+xml': ['.svg'] } },
   open: { description: '楽譜（KANADE / MusicXML / MIDI）', accept: { 'application/x-kanade+json': ['.kanade'], 'application/vnd.recordare.musicxml+xml': ['.musicxml', '.xml'], 'application/vnd.recordare.musicxml': ['.mxl'], 'audio/midi': ['.mid', '.midi'] } },
 };
@@ -93,24 +94,64 @@ export async function ensurePermission(handle) {
   } catch (e) { return false; }
 }
 
-// ファイルを書き出す：PC は保存ダイアログ、iPad は共有シート（「"ファイル"に保存」など）、それ以外はダウンロード
-// kind = 'kanade' | 'musicxml' | 'midi' | 'wav'。保存ダイアログを使ったときはそのハンドルを返す
-export async function saveFile(name, blob, kind = 'musicxml') {
-  if (canPickFiles) {
-    const h = await pickSaveFile(name, kind);
-    if (!h) return false;
-    await writeHandle(h, blob);
-    return h;
-  }
-  const file = new File([blob], name, { type: blob.type });
-  if (navigator.canShare && navigator.canShare({ files: [file] }) && /iPad|iPhone|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document) {
-    try { await navigator.share({ files: [file], title: name }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
-  }
+export const appleTouch = typeof document !== 'undefined' && /iPad|iPhone|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document;
+// 共有メニューや保存の画面は「押した直後」にしか開けない。作るのに時間がかかって断られたら、もう一度押してもらう（dialogs.js の tapAsk）
+let tapAsk = null;
+export const setTapAsk = (f) => { tapAsk = f; };
+const late = (e) => e.name === 'NotAllowedError' || e.name === 'SecurityError';
+const again = async (label, go) => { try { return await go(); } catch (e) { if (!late(e) || !tapAsk) throw e; return tapAsk(label, go); } };
+const make = async (b) => (typeof b === 'function' ? b() : b);
+
+// iPad の共有メニュー（「"ファイル"に保存」・プリント・AirDrop など）。使えなければ null
+async function shareFiles(files, label) {
+  if (!appleTouch || !navigator.canShare?.({ files })) return null;
+  try {
+    return await again(label, async () => { try { await navigator.share({ files }); return true; } catch (e) { if (e.name === 'AbortError') return false; throw e; } });
+  } catch (e) { console.warn('share', e); return null; }
+}
+function download(name, blob) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
   document.body.appendChild(a);
   a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
+  return true;
+}
+
+// ファイルを書き出す：PC は保存ダイアログ、iPad は共有メニュー、それ以外はダウンロード
+// blob = 中身。作るのに時間がかかるものは「作る関数」を渡す（PC では、先に保存先を選んでもらってから作る）
+// kind = PICK_TYPES の名前。保存ダイアログを使ったときはそのハンドル、やめたときは false を返す
+export async function saveFile(name, blob, kind = 'musicxml') {
+  if (canPickFiles) {
+    const h = await again(name, () => pickSaveFile(name, kind));
+    if (!h) return false;
+    await writeHandle(h, await make(blob));
+    return h;
+  }
+  const b = await make(blob), r = await shareFiles([new File([b], name, { type: b.type })], name);
+  return r ?? download(name, b);
+}
+// 何枚かをまとめて書き出す（ページごとの画像）。PC は入れるフォルダーを選ぶ、iPad は共有メニューに全部渡す
+// list = [{ name, blob: 作る関数 }]。戻り値：フォルダー / true / false
+export async function saveFiles(list, kind) {
+  if (list.length === 1) return saveFile(list[0].name, list[0].blob, kind);
+  if (window.showDirectoryPicker) {
+    const dir = await again(`${list.length}枚`, async () => { try { return await window.showDirectoryPicker({ id: 'kanade-out', mode: 'readwrite', startIn: 'documents' }); } catch (e) { if (e.name === 'AbortError') return null; throw e; } });
+    if (!dir) return false;
+    // 同じ名前のファイルが前からあるときは、消さずに (2) を付ける
+    const there = async (n) => { try { await dir.getFileHandle(n); return true; } catch (e) { return false; } };
+    for (const { name, blob } of list) {
+      let n = name;
+      for (let i = 2; await there(n); i++) n = name.replace(/(\.\w+)$/, ` (${i})$1`);
+      await writeHandle(await dir.getFileHandle(n, { create: true }), await make(blob));
+    }
+    return dir;
+  }
+  const out = [];
+  for (const { name, blob } of list) out.push([name, await make(blob)]);
+  const r = await shareFiles(out.map(([n, b]) => new File([b], n, { type: b.type })), `${list.length}枚`);
+  if (r != null) return r;
+  for (const [n, b] of out) { download(n, b); await new Promise(ok => setTimeout(ok, 300)); }
   return true;
 }

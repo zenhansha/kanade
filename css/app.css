@@ -328,8 +328,22 @@ body.inl-open #toast { bottom: auto; top: 58px; } /* 入力中は楽譜を隠さ
 }
 
 /* ── 印刷（PDF） ── */
+/* 紙用に描くとき（PDF・画像の書き出し）と印刷の見本：いつも白い紙に黒 */
+.xport, .prt-pv { --paper: #fff; --ink: #000; --v1: #000; --v2: #000; --v3: #000; }
+.xport { position: fixed; left: -9999px; top: 0; width: 800px; height: 10px; overflow: hidden; visibility: hidden; pointer-events: none; }
+.xport .oor, .prt-pv .oor { fill: #000 !important; }
+.prt { display: flex; gap: 22px; align-items: flex-start; }
+.prt-pv { flex: none; width: min(300px, 40vw); max-height: 62vh; background: #fff; border: 1px solid var(--line); box-shadow: 0 2px 12px rgba(0,0,0,.12); pointer-events: none; }
+.prt-pv svg { display: block; width: 100%; height: 100%; }
+.prt-r { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.prt-n { margin: 0 0 6px; display: flex; flex-direction: column; gap: 2px; } .prt-n b { font-size: 17px; } .prt-n span { color: var(--muted); font-size: 13px; }
+.prt-b { min-height: 48px; font-size: 16px; justify-content: center; }
+.prt-h { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.6; }
+.prt-st { margin: 0; min-height: 1.5em; font-size: 13.5px; color: var(--muted); } .prt-st.bad { color: #c92a2a; }
+@media (max-width: 560px) { .prt { flex-direction: column; } .prt-pv { align-self: center; width: auto; height: 38vh; } .prt-r { width: 100%; } }
 @media print {
   @page { size: A4; margin: 0; }
+  :root, body { --paper: #fff !important; --ink: #000 !important; }
   html, body { background: #fff; height: auto; }
   #topbar, #piano, #statusbar, #toast, #modalRoot, .lfab, .ptime, .lbar, .ov, .inl, .inl-bar, #sidePanel, #home { display: none !important; }
   #work { display: block; }

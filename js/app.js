@@ -24,7 +24,9 @@ import { absToLoc } from './core/stream.js';
 import { Synth } from './audio/synth.js';
 import { Player, timeText } from './audio/player.js';
 import { MidiInput } from './midi.js';
-import { storage, saveFile, canPickFiles, pickOpenFile, writeHandle, ensurePermission } from './io/storage.js';
+import { storage, saveFile, saveFiles, setTapAsk, canPickFiles, pickOpenFile, writeHandle, ensurePermission } from './io/storage.js';
+import { paintPage, fontsReady, fitDpi } from './io/pdf.js';
+import { openPrint, paperLayout } from './ui/printer.js';
 import { serializeKanade, parseKanade, KANADE_EXT, KANADE_MIME } from './io/kanade.js';
 import { exportMusicXML, importMusicXML } from './io/musicxml.js';
 import { readMxl } from './io/mxl.js';
@@ -105,6 +107,7 @@ export class App {
     this.cloud = new Cloud(this);
     prefs.on((ids) => this.applyPrefs(ids));
     this.applyPrefs(['*']);
+    setTapAsk((label, go) => this.dialogs.tapAsk(label, go));
     this.player.onLoading = () => this.toast('ピアノの音を読み込んでいます…', 2500);
     if (this.midi.supported) this.midi.connect();
     else this.midiStatus({ ok: false, reason: 'unsupported', silent: true });
@@ -1631,50 +1634,35 @@ export class App {
       this.toast('読み込めませんでした：' + e.message, 3500);
     }
   }
-  print() {
-    if (this.sandbox) return this.toast('練習用の楽譜なので、書き出しはしません（本番の楽譜では、ここでファイルができます）', 3000);
-    this.state.sel = null;
-    this.refreshOverlays();
-    // 1段スクロール表示のときは、ページの形に直して印刷する
-    const arr = this.viewOpts.arrange;
-    if (arr === 'scroll') { this.viewOpts.arrange = 'vertical'; this.relayout(); }
-    setTimeout(() => {
-      window.print();
-      if (arr === 'scroll') { this.viewOpts.arrange = arr; this.relayout(); }
-    }, 80);
-  }
+  print() { openPrint(this); }
   // ページを画像（PNG / SVG）に書き出す。PNG は 1ページずつ（複数ページなら番号つき）
   async exportImage(kind = 'png') {
     if (this.sandbox) return this.toast('練習用の楽譜なので、書き出しはしません（本番の楽譜では、ここでファイルができます）', 3000);
-    const L = layoutScore(this.score, { measureText: this.measureText, parts: this.viewOpts.part != null ? [this.viewOpts.part] : null, transposed: this.viewOpts.transposed });
-    const css = `.paper{fill:#fff}text{stroke:none}.g{font-family:Bravura;font-size:4px}.gs{font-size:3px}.gg{font-size:2.48px}.cue{font-size:2.88px}.t{font-family:"Times New Roman","Hiragino Mincho ProN","Yu Mincho",serif}.title{font-weight:600}.mnum,.tempo-t{font-style:italic}.tempo-t{font-weight:600}polygon.beam,path.tie,path.slur{stroke:none}.hair,.ending,.tline,.fretgrid,.arpb,.strnum{fill:none}.tabn .tabbg{fill:#fff}`;
-    const base = this.fileBaseName();
-    let fontData = '';
-    try { const buf = await (await fetch('fonts/Bravura.woff2')).arrayBuffer(); let bin = ''; const u8 = new Uint8Array(buf); for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000)); fontData = `@font-face{font-family:Bravura;src:url(data:font/woff2;base64,${btoa(bin)}) format("woff2")}`; } catch (e) { console.warn(e); }
-    const svgOf = (pg, w, h) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${pg.w} ${pg.h}" fill="#111" stroke="#111"><style>${fontData}${css}</style>${pg.svg}</svg>`;
-    const mmW = this.score.settings.page.w;
+    const L = paperLayout(this), n = L.pages.length, base = this.fileBaseName(), { w: mmW, h: mmH } = this.score.settings.page;
+    const nameOf = (i) => base + (n > 1 ? `-${i + 1}` : '') + '.' + kind;
+    let make;
+    if (kind === 'svg') {
+      const css = `.paper{fill:#fff}text{stroke:none}.g{font-family:Bravura;font-size:4px}.gs{font-size:3px}.gg{font-size:2.48px}.cue{font-size:2.88px}.t{font-family:"Times New Roman","Hiragino Mincho ProN","Yu Mincho",serif}.title{font-weight:600}.mnum,.tempo-t{font-style:italic}.tempo-t{font-weight:600}polygon.beam,path.tie,path.slur{stroke:none}.hair,.ending,.tline,.fretgrid,.arpb,.strnum{fill:none}.tabn .tabbg{fill:#fff}`;
+      let font = null;
+      const fontData = async () => {
+        if (font != null) return font;
+        try { const u8 = new Uint8Array(await (await fetch('fonts/Bravura.woff2')).arrayBuffer()); let bin = ''; for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000)); font = `@font-face{font-family:Bravura;src:url(data:font/woff2;base64,${btoa(bin)}) format("woff2")}`; } catch (e) { console.warn(e); font = ''; }
+        return font;
+      };
+      make = async (pg) => new Blob([`<svg xmlns="http://www.w3.org/2000/svg" width="${mmW}mm" height="${mmW * pg.h / pg.w}mm" viewBox="0 0 ${pg.w} ${pg.h}" fill="#111" stroke="#111"><style>${await fontData()}${css}</style>${pg.svg}</svg>`], { type: 'image/svg+xml' });
+    } else {
+      make = async (pg) => { // 300 dpi 相当の PNG
+        await fontsReady();
+        const cv = paintPage(pg, document.createElement('canvas'), fitDpi(mmW, mmH, 300), mmW);
+        const b = await new Promise((ok, ng) => cv.toBlob(b => (b ? ok(b) : ng(new Error('絵を作れませんでした'))), 'image/png'));
+        cv.width = cv.height = 0;
+        return b;
+      };
+    }
     try {
-      for (let i = 0; i < L.pages.length; i++) {
-        const pg = L.pages[i];
-        const name = base + (L.pages.length > 1 ? `-${i + 1}` : '');
-        if (kind === 'svg') {
-          const svg = svgOf(pg, mmW + 'mm', (mmW * pg.h / pg.w) + 'mm');
-          await saveFile(name + '.svg', new Blob([svg], { type: 'image/svg+xml' }), 'svg');
-          continue;
-        }
-        // 300 dpi 相当の PNG
-        const W = Math.round(mmW / 25.4 * 300), H = Math.round(W * pg.h / pg.w);
-        const url = URL.createObjectURL(new Blob([svgOf(pg, W, H)], { type: 'image/svg+xml' }));
-        const img = new Image();
-        await new Promise((ok, ng) => { img.onload = ok; img.onerror = ng; img.src = url; });
-        await new Promise(r => setTimeout(r, 60)); // フォントを読み込む時間
-        const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-        const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H); cx.drawImage(img, 0, 0, W, H);
-        URL.revokeObjectURL(url);
-        const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
-        await saveFile(name + '.png', blob, 'png');
-      }
-      this.toast(`${L.pages.length}ページを ${kind.toUpperCase()} に書き出しました`);
+      if (n > 1) this.toast(`${n}ページを書き出しています…`, 60000);
+      const r = await saveFiles(L.pages.map((pg, i) => ({ name: nameOf(i), blob: () => make(pg) })), kind);
+      this.toast(r === false ? '書き出しをやめました' : `${n}ページを ${kind.toUpperCase()} に書き出しました${r?.kind === 'directory' ? `（フォルダー「${r.name}」）` : ''}`, 2600);
     } catch (e) { console.error(e); this.toast('書き出せませんでした：' + e.message, 3500); }
   }
   // ページの並べ方
